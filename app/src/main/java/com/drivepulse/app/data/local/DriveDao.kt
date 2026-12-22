@@ -1,0 +1,76 @@
+package com.drivepulse.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface DriveDao {
+
+    @Query("SELECT * FROM drive_sessions ORDER BY startTimeMillis DESC")
+    fun getAllTrips(): Flow<List<DriveSession>>
+
+    @Query("SELECT * FROM drive_sessions WHERE startTimeMillis >= :sinceMillis ORDER BY startTimeMillis DESC")
+    fun getTripsSince(sinceMillis: Long): Flow<List<DriveSession>>
+
+    @Query(
+        """
+        SELECT
+            COUNT(*) AS tripCount,
+            COALESCE(SUM(distanceKm), 0.0) AS totalDistanceKm,
+            COALESCE(SUM(durationMinutes), 0) AS totalDurationMinutes,
+            COALESCE(AVG(safetyScore), 0.0) AS avgSafetyScore,
+            COALESCE(AVG(avgSpeedKmh), 0.0) AS avgSpeedKmh,
+            COALESCE(SUM(harshBrakeCount), 0) AS totalHarshBrakes,
+            COALESCE(SUM(rapidAccelerationCount), 0) AS totalRapidAccelerations,
+            COALESCE(SUM(screenDistractionCount), 0) AS totalScreenDistractions
+        FROM drive_sessions
+        WHERE startTimeMillis >= :monthStartMillis
+        """
+    )
+    fun getMonthlyMetrics(monthStartMillis: Long): Flow<MonthlyMetrics>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrip(session: DriveSession): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(sessions: List<DriveSession>)
+
+    @Delete
+    suspend fun deleteTrip(session: DriveSession)
+
+    @Query("DELETE FROM drive_sessions WHERE id = :tripId")
+    suspend fun deleteTripById(tripId: Long)
+
+    @Query("SELECT COUNT(*) FROM drive_sessions")
+    suspend fun getTripCount(): Int
+
+    // Driving Event Timeline
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEvents(events: List<DriveEvent>)
+
+    @Query("SELECT * FROM drive_events WHERE sessionId = :sessionId ORDER BY timestampMillis ASC")
+    fun observeEventsForSession(sessionId: Long): Flow<List<DriveEvent>>
+
+    @Query("DELETE FROM drive_events WHERE sessionId = :sessionId")
+    suspend fun deleteEventsForSession(sessionId: Long)
+
+    // Journeys (Clubbed multi-day trips)
+    @Query("SELECT * FROM journeys ORDER BY createdAtMillis DESC")
+    fun observeAllJourneys(): Flow<List<Journey>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertJourney(journey: Journey): Long
+
+    @Query("UPDATE drive_sessions SET journeyId = :journeyId WHERE id IN (:tripIds)")
+    suspend fun assignTripsToJourney(tripIds: List<Long>, journeyId: Long?)
+
+    @Query("UPDATE drive_sessions SET journeyId = NULL WHERE journeyId = :journeyId")
+    suspend fun clearJourneyFromTrips(journeyId: Long)
+
+    @Query("DELETE FROM journeys WHERE id = :journeyId")
+    suspend fun deleteJourneyById(journeyId: Long)
+}

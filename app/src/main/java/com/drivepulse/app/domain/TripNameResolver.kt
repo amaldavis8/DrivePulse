@@ -1,0 +1,93 @@
+package com.drivepulse.app.domain
+
+import android.content.Context
+import android.location.Address
+import android.location.Geocoder
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.coroutines.resume
+
+object TripNameResolver {
+
+    suspend fun resolveTripName(
+        context: Context,
+        startLat: Double?,
+        startLng: Double?,
+        endLat: Double?,
+        endLng: Double?,
+        startTimeMillis: Long
+    ): String {
+        val startPlace = if (startLat != null && startLng != null) {
+            reverseGeocodePlace(context, startLat, startLng)
+        } else {
+            null
+        }
+        val endPlace = if (endLat != null && endLng != null) {
+            reverseGeocodePlace(context, endLat, endLng)
+        } else {
+            null
+        }
+        return formatTripName(startPlace, endPlace, startTimeMillis)
+    }
+
+    fun formatTripName(
+        startPlace: String?,
+        endPlace: String?,
+        startTimeMillis: Long
+    ): String {
+        val cleanStart = startPlace?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanEnd = endPlace?.trim()?.takeIf { it.isNotEmpty() }
+
+        return when {
+            cleanStart != null && cleanEnd != null && !cleanStart.equals(cleanEnd, ignoreCase = true) ->
+                "$cleanStart → $cleanEnd"
+            cleanEnd != null ->
+                "Drive around $cleanEnd"
+            cleanStart != null ->
+                "Drive around $cleanStart"
+            else -> {
+                val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTimeMillis))
+                "Drive • $timeStr"
+            }
+        }
+    }
+
+    private suspend fun reverseGeocodePlace(
+        context: Context,
+        lat: Double,
+        lng: Double
+    ): String? = withContext(Dispatchers.IO) {
+        if (!Geocoder.isPresent()) return@withContext null
+        val geocoder = Geocoder(context, Locale.getDefault())
+
+        withTimeoutOrNull(4_000L) {
+            val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine<Address?> { cont ->
+                    runCatching {
+                        geocoder.getFromLocation(lat, lng, 1) { addresses ->
+                            if (cont.isActive) cont.resume(addresses.firstOrNull())
+                        }
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                runCatching { geocoder.getFromLocation(lat, lng, 1)?.firstOrNull() }.getOrNull()
+            }
+
+            address?.let { addr ->
+                addr.locality
+                    ?: addr.subLocality
+                    ?: addr.subAdminArea
+                    ?: addr.adminArea
+            }
+        }
+    }
+}

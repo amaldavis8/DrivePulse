@@ -1,0 +1,217 @@
+package com.drivepulse.app
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drivepulse.app.domain.CsvExporter
+import com.drivepulse.app.service.DriveTrackerService
+import com.drivepulse.app.ui.dashboard.BluetoothDeviceItem
+import com.drivepulse.app.ui.dashboard.DashboardScreen
+import com.drivepulse.app.ui.dashboard.DashboardViewModel
+import com.drivepulse.app.ui.dashboard.JourneyDetailScreen
+import com.drivepulse.app.ui.dashboard.TripDetailScreen
+import com.drivepulse.app.ui.theme.DrivePulseTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: DashboardViewModel by viewModels {
+        val app = application as DrivePulseApp
+        DashboardViewModel.Factory(app.repository, app.preferences)
+    }
+
+    private var pairedDevices by mutableStateOf<List<BluetoothDeviceItem>>(emptyList())
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshSystemReadiness()
+        refreshPairedDevices()
+    }
+
+    private val csvImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val imported = CsvExporter.readCsvFromUri(this, uri)
+            if (imported.isNotEmpty()) {
+                viewModel.importTrips(imported)
+                Toast.makeText(this, "Imported ${imported.size} trips", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "No valid DrivePulse trips found in CSV", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        requestEssentialPermissions()
+
+        setContent {
+            DrivePulseTheme {
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val selectedTrip = uiState.selectedTrip
+                val selectedJourney = uiState.selectedJourney
+
+                when {
+                    selectedTrip != null -> {
+                        TripDetailScreen(
+                            trip = selectedTrip,
+                            events = uiState.selectedTripEvents,
+                            routeComparison = uiState.selectedTripRouteComparison,
+                            onBack = { viewModel.closeTripDetail() },
+                            onDelete = { viewModel.deleteTrip(selectedTrip) }
+                        )
+                    }
+                    selectedJourney != null -> {
+                        JourneyDetailScreen(
+                            summary = selectedJourney,
+                            onBack = { viewModel.closeJourneyDetail() },
+                            onOpenLeg = { legId -> viewModel.openTripDetail(legId) },
+                            onUngroup = { viewModel.ungroupJourney(selectedJourney.journey.id) }
+                        )
+                    }
+                    else -> {
+                        DashboardScreen(
+                            uiState = uiState,
+                            pairedBluetoothDevices = pairedDevices,
+                            onSelectSummaryRange = { viewModel.selectSummaryRange(it) },
+                            onOpenTripDetail = { viewModel.openTripDetail(it) },
+                            onOpenJourneyDetail = { viewModel.openJourneyDetail(it) },
+                            onCreateJourneyFromTrips = { name, ids ->
+                                viewModel.createJourneyFromTrips(name, ids)
+                            },
+                            onStartActiveJourney = { name -> viewModel.startActiveJourney(name) },
+                            onFinishActiveJourney = { viewModel.finishActiveJourney() },
+                            onRefreshBluetoothDevices = { refreshPairedDevices() },
+                            onSelectPairedCar = { name, address ->
+                                viewModel.selectPairedCar(name, address)
+                            },
+                            onToggleRequireAndroidAuto = { required ->
+                                viewModel.setRequireAndroidAuto(required)
+                            },
+                            onOpenLocationSettings = { openAppDetailsSettings() },
+                            onOpenBatterySettings = { openBatterySettings() },
+                            onExportCsv = {
+                                val ok = CsvExporter.exportAndShare(this, uiState.allTrips)
+                                if (!ok) {
+                                    Toast.makeText(this, "Could not export CSV", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onImportCsv = {
+                                csvImportLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
+                            },
+                            onToggleLiveTracking = {
+                                if (uiState.liveTelemetry.isTracking || uiState.liveTelemetry.awaitingAndroidAuto) {
+                                    DriveTrackerService.stop(this)
+                                } else {
+                                    DriveTrackerService.start(this)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSystemReadiness()
+        refreshPairedDevices()
+    }
+
+    private fun refreshSystemReadiness() {
+        val hasBackgroundLocation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val isBatteryUnrestricted = powerManager.isIgnoringBatteryOptimizations(packageName)
+
+        viewModel.updateReadiness(
+            hasBackgroundLocation = hasBackgroundLocation,
+            isBatteryUnrestricted = isBatteryUnrestricted
+        )
+    }
+
+    private fun refreshPairedDevices() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pairedDevices = emptyList()
+                return
+            }
+        }
+
+        val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val bonded = runCatching { btManager?.adapter?.bondedDevices }.getOrNull().orEmpty()
+        pairedDevices = bonded
+            .map { device ->
+                BluetoothDeviceItem(
+                    name = device.name?.takeIf { it.isNotBlank() } ?: "Unnamed Device",
+                    address = device.address
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    private fun openAppDetailsSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        )
+        startActivity(intent)
+    }
+
+    private fun openBatterySettings() {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        runCatching { startActivity(intent) }.onFailure { openAppDetailsSettings() }
+    }
+
+    private fun requestEssentialPermissions() {
+        val permissions = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            permissions += Manifest.permission.ACTIVITY_RECOGNITION
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions += Manifest.permission.BLUETOOTH_CONNECT
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions += Manifest.permission.POST_NOTIFICATIONS
+        }
+        permissionLauncher.launch(permissions.toTypedArray())
+    }
+}
