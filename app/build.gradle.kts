@@ -13,8 +13,8 @@ android {
         applicationId = "com.drivepulse.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.5.1"
+        versionCode = 8
+        versionName = "1.5.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,7 +22,25 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val ciKeystorePath = System.getenv("DRIVEPULSE_KEYSTORE_PATH")
+            if (!ciKeystorePath.isNullOrBlank()) {
+                val ksFile = file(ciKeystorePath)
+                if (ksFile.exists()) {
+                    storeFile = ksFile
+                    storePassword = System.getenv("DRIVEPULSE_KEYSTORE_PASSWORD") ?: "android"
+                    keyAlias = System.getenv("DRIVEPULSE_KEY_ALIAS") ?: "androiddebugkey"
+                    keyPassword = System.getenv("DRIVEPULSE_KEY_PASSWORD") ?: "android"
+                }
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
