@@ -24,5 +24,6 @@ data class DriveSession(
     val startLat: Double? = null,
     val startLng: Double? = null,
     val endLat: Double? = null,
-    val endLng: Double? = null
+    val endLng: Double? = null,
+    val note: String = ""
 )

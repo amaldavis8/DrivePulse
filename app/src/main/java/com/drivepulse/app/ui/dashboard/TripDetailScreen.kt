@@ -6,8 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,43 +18,44 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivepulse.app.data.local.DriveEvent
@@ -64,29 +63,36 @@ import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.domain.RouteComparison
 import com.drivepulse.app.domain.SafetyScoreCalculator
 import com.drivepulse.app.ui.theme.AmberWarning
-import com.drivepulse.app.ui.theme.CoralDanger
-import com.drivepulse.app.ui.theme.CyanAccent
-import com.drivepulse.app.ui.theme.EmeraldAccent
+import com.drivepulse.app.ui.theme.CoralSoft
+import com.drivepulse.app.ui.theme.HairlineBorder
+import com.drivepulse.app.ui.theme.IndigoSurfaceElevated
+import com.drivepulse.app.ui.theme.LavenderAccent
 import com.drivepulse.app.ui.theme.ObsidianBg
-import com.drivepulse.app.ui.theme.SlateBorder
-import com.drivepulse.app.ui.theme.SlateSurface
+import com.drivepulse.app.ui.theme.OrchidSoft
+import com.drivepulse.app.ui.theme.PulseSignatureBrush
+import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.TextSecondary
+import com.drivepulse.app.ui.theme.UnlitBarTrack
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripDetailScreen(
     trip: DriveSession,
     events: List<DriveEvent>,
     routeComparison: RouteComparison?,
     onBack: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onUpdateTripNameAndNote: (name: String, note: String) -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    var showEditDialog by remember { mutableStateOf(false) }
+    var editName by remember(trip.id, trip.tripName) { mutableStateOf(trip.tripName) }
+    var editNote by remember(trip.id, trip.note) { mutableStateOf(trip.note) }
 
     val breakdown = SafetyScoreCalculator.calculateBreakdown(
         distanceKm = trip.distanceKm,
@@ -95,454 +101,599 @@ fun TripDetailScreen(
         screenDistractionCount = trip.screenDistractionCount
     )
     val rating = SafetyScoreCalculator.ratingFor(trip.safetyScore)
-    val scoreColor = when {
-        trip.safetyScore >= 80 -> EmeraldAccent
-        trip.safetyScore >= 60 -> AmberWarning
-        else -> CoralDanger
-    }
+    val scoreColor = scoreAccentColor(trip.safetyScore)
 
-    val dateFormatter = SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault())
-    val timeFormatter = SimpleDateFormat("h:mm a", Locale.getDefault())
+    val dateFormatter = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
+    val timeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val titleText = trip.tripName.ifBlank { dateFormatter.format(Date(trip.startTimeMillis)) }
+    val subtitleText = "${dateFormatter.format(Date(trip.startTimeMillis))} • ${timeFormatter.format(Date(trip.startTimeMillis))}"
 
     Scaffold(
         containerColor = ObsidianBg,
         topBar = {
-            TopAppBar(
-                title = { Text("Trip Details") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ObsidianBg)
+                    .statusBarsPadding()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = TextPrimary
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = titleText,
+                            color = TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        IconButton(
+                            onClick = {
+                                editName = trip.tripName
+                                editNote = trip.note
+                                showEditDialog = true
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit trip name and note",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = subtitleText,
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                    if (trip.note.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = trip.note,
+                            color = LavenderAccent.copy(alpha = 0.88f),
+                            fontSize = 12.sp,
+                            fontStyle = FontStyle.Italic,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                },
-                actions = {
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete trip",
-                            tint = CoralDanger
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ObsidianBg,
-                    titleContentColor = TextPrimary,
-                    navigationIconContentColor = TextPrimary
-                )
-            )
+                }
+
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete trip",
+                        tint = CoralSoft.copy(alpha = 0.9f)
+                    )
+                }
+            }
         }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(innerPadding)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
+            // Editorial Pulse Hero
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                    border = BorderStroke(1.dp, SlateBorder),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.fillMaxWidth()
+                PulseAmbientHeroBox(
+                    score = trip.safetyScore,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(20.dp)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(110.dp)
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val stroke = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
-                                drawArc(SlateBorder, 0f, 360f, false, style = stroke)
-                                drawArc(
-                                    color = scoreColor,
-                                    startAngle = -90f,
-                                    sweepAngle = (trip.safetyScore.coerceIn(0, 100) / 100f) * 360f,
-                                    useCenter = false,
-                                    style = stroke
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = trip.safetyScore.toString(),
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = TextPrimary
-                                )
-                                Text(text = "/ 100", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = titleText, style = MaterialTheme.typography.titleLarge)
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${dateFormatter.format(Date(trip.startTimeMillis))} • ${timeFormatter.format(Date(trip.startTimeMillis))} – ${timeFormatter.format(Date(trip.endTimeMillis))}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                color = scoreColor.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(999.dp)
-                            ) {
-                                Text(
-                                    text = rating.label,
-                                    color = scoreColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                text = trip.safetyScore.toString(),
+                                style = TabularStyle.copy(
+                                    color = TextPrimary,
+                                    fontSize = 58.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 60.sp
                                 )
-                            }
+                            )
+                            Text(
+                                text = "/ 100",
+                                style = TabularStyle.copy(
+                                    color = TextMuted,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
+
+                        ScoreStatusPill(rating = rating, score = trip.safetyScore)
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "PULSE",
+                                color = TextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.4.sp
+                            )
+                            PulseSegmentedMeter(
+                                score = trip.safetyScore,
+                                segmentCount = 24,
+                                barHeight = 24.dp
+                            )
                         }
                     }
                 }
             }
 
+            // Unified 4-metric Trip Computer strip
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DetailMetricTile(
-                            icon = Icons.Rounded.Route,
-                            label = "Distance",
-                            value = String.format(Locale.US, "%.1f km", trip.distanceKm),
-                            tint = CyanAccent,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DetailMetricTile(
-                            icon = Icons.Rounded.Schedule,
-                            label = "Duration",
-                            value = "${trip.durationMinutes} min",
-                            tint = EmeraldAccent,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DetailMetricTile(
-                            icon = Icons.Rounded.Speed,
-                            label = "Average Speed",
-                            value = String.format(Locale.US, "%.1f km/h", trip.avgSpeedKmh),
-                            tint = AmberWarning,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DetailMetricTile(
-                            icon = Icons.Rounded.TrendingUp,
-                            label = "Top Speed",
-                            value = String.format(Locale.US, "%.1f km/h", trip.topSpeedKmh),
-                            tint = CoralDanger,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                UnifiedTripComputerStrip(
+                    metrics = listOf(
+                        String.format(Locale.US, "%.1f km", trip.distanceKm) to "Distance",
+                        "${trip.durationMinutes} min" to "Duration",
+                        String.format(Locale.US, "%.0f km/h", trip.avgSpeedKmh) to "Avg",
+                        String.format(Locale.US, "%.0f km/h", trip.topSpeedKmh) to "Top"
+                    )
+                )
             }
 
+            // Slim Moving vs Traffic bar
             if (trip.movingSeconds > 0 || trip.stoppedSeconds > 0) {
                 item {
-                    TrafficSplitCard(
+                    TrafficSplitSection(
                         movingSeconds = trip.movingSeconds,
                         stoppedSeconds = trip.stoppedSeconds
                     )
                 }
             }
 
+            // Route Intelligence
             routeComparison?.let { comparison ->
                 item {
-                    RouteIntelligenceCard(
+                    HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(18.dp))
+                    RouteIntelligenceSection(
                         tripDurationMin = trip.durationMinutes,
                         comparison = comparison
                     )
                 }
             }
 
+            // Driving Event Timeline
             item {
-                EventTimelineCard(events = events)
+                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(18.dp))
+                EventTimelineSection(events = events)
             }
 
+            // Score Breakdown
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                    border = BorderStroke(1.dp, SlateBorder),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(18.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Score Breakdown",
+                        color = TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    BreakdownRow("Base Score", "Starting score", "+100", LavenderAccent)
+                    BreakdownRow(
+                        "Harsh Brakes",
+                        "${trip.harshBrakeCount} events (-5 / 10 km)",
+                        formatDeduction(breakdown.harshBrakeDeduction),
+                        if (trip.harshBrakeCount > 0) CoralSoft else TextMuted
+                    )
+                    BreakdownRow(
+                        "Rapid Accelerations",
+                        "${trip.rapidAccelerationCount} events (-3 / 10 km)",
+                        formatDeduction(breakdown.rapidAccelDeduction),
+                        if (trip.rapidAccelerationCount > 0) AmberWarning else TextMuted
+                    )
+                    BreakdownRow(
+                        "Screen Unlocks (>15 km/h)",
+                        "${trip.screenDistractionCount} events (-2 each)",
+                        formatDeduction(breakdown.distractionDeduction),
+                        if (trip.screenDistractionCount > 0) AmberWarning else TextMuted
+                    )
+
+                    HorizontalDivider(color = HairlineBorder)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "Score Breakdown", style = MaterialTheme.typography.titleLarge)
-
-                        BreakdownRow("Base Score", "Starting score", "+100", EmeraldAccent)
-                        BreakdownRow(
-                            "Harsh Brakes",
-                            "${trip.harshBrakeCount} events (-5 / 10 km)",
-                            formatDeduction(breakdown.harshBrakeDeduction),
-                            if (trip.harshBrakeCount > 0) CoralDanger else TextSecondary
+                        Text(
+                            text = "Final Safety Score",
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        BreakdownRow(
-                            "Rapid Accelerations",
-                            "${trip.rapidAccelerationCount} events (-3 / 10 km)",
-                            formatDeduction(breakdown.rapidAccelDeduction),
-                            if (trip.rapidAccelerationCount > 0) AmberWarning else TextSecondary
-                        )
-                        BreakdownRow(
-                            "Screen Unlocks (>15 km/h)",
-                            "${trip.screenDistractionCount} events (-2 each)",
-                            formatDeduction(breakdown.distractionDeduction),
-                            if (trip.screenDistractionCount > 0) AmberWarning else TextSecondary
-                        )
-
-                        HorizontalDivider(color = SlateBorder)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = "Final Safety Score", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "${trip.safetyScore} / 100",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp,
+                        Text(
+                            text = "${trip.safetyScore} / 100",
+                            style = TabularStyle.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
                                 color = scoreColor
                             )
-                        }
+                        )
                     }
                 }
             }
 
+            // Coaching Insight
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lightbulb,
-                            contentDescription = null,
-                            tint = CyanAccent,
-                            modifier = Modifier.size(22.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.Lightbulb,
+                        contentDescription = null,
+                        tint = LavenderAccent,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(19.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Driving Insight",
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(text = "Driving Insight", style = MaterialTheme.typography.titleMedium)
-                            Text(text = buildCoachingTip(trip), style = MaterialTheme.typography.bodyMedium)
-                        }
+                        Text(
+                            text = buildCoachingTip(trip),
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
                     }
                 }
             }
         }
     }
+
+    if (showEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            containerColor = IndigoSurfaceElevated,
+            titleContentColor = TextPrimary,
+            title = { Text("Edit Trip", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Trip name", color = TextSecondary) },
+                        placeholder = { Text("e.g., Chitilappilly → Thrissur", color = TextMuted) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = OrchidSoft,
+                            unfocusedBorderColor = HairlineBorder,
+                            cursorColor = LavenderAccent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editNote,
+                        onValueChange = { editNote = it.replace("\n", " ").take(120) },
+                        label = { Text("1-line note (optional)", color = TextSecondary) },
+                        placeholder = { Text("e.g., Heavy rain near Round", color = TextMuted) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = OrchidSoft,
+                            unfocusedBorderColor = HairlineBorder,
+                            cursorColor = LavenderAccent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateTripNameAndNote(editName, editNote)
+                        showEditDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrchidSoft,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Save", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun RouteIntelligenceCard(
+private fun TrafficSplitSection(
+    movingSeconds: Int,
+    stoppedSeconds: Int
+) {
+    val total = (movingSeconds + stoppedSeconds).coerceAtLeast(1)
+    val movingFraction = (movingSeconds.toFloat() / total).coerceIn(0.04f, 0.96f)
+    val stoppedPct = ((stoppedSeconds.toFloat() / total) * 100f).roundToInt()
+    val movingLabel = formatCompactMinutes(movingSeconds)
+    val trafficLabel = formatCompactMinutes(stoppedSeconds)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "$movingLabel moving",
+                style = TabularStyle.copy(
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+            Text(
+                text = "$trafficLabel traffic ($stoppedPct%)",
+                style = TabularStyle.copy(
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(UnlitBarTrack)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(movingFraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(PulseSignatureBrush)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteIntelligenceSection(
     tripDurationMin: Int,
     comparison: RouteComparison
 ) {
     val deltaText = when {
-        comparison.durationDeltaMinutes > 0 -> "+${comparison.durationDeltaMinutes} min slower than avg"
-        comparison.durationDeltaMinutes < 0 -> "${-comparison.durationDeltaMinutes} min faster than avg"
-        else -> "Right on your route average"
+        comparison.durationDeltaMinutes > 0 -> "(+${comparison.durationDeltaMinutes} min)"
+        comparison.durationDeltaMinutes < 0 -> "(${comparison.durationDeltaMinutes} min)"
+        else -> "(on average)"
     }
     val deltaColor = when {
-        comparison.durationDeltaMinutes > 2 -> AmberWarning
-        comparison.durationDeltaMinutes < 0 -> EmeraldAccent
-        else -> CyanAccent
+        comparison.durationDeltaMinutes > 2 -> CoralSoft
+        comparison.durationDeltaMinutes < 0 -> LavenderAccent
+        else -> TextSecondary
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Route Intelligence",
+            color = TextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = "${comparison.tripCount} drives on this route",
+            color = TextMuted,
+            fontSize = 12.5.sp
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CompareArrows,
-                    contentDescription = null,
-                    tint = CyanAccent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "Route Intelligence (${comparison.tripCount} drives)",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            }
-
             Text(
-                text = "$tripDurationMin min today vs. ${comparison.avgDurationMinutes} min avg • $deltaText",
-                color = deltaColor,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
+                text = "$tripDurationMin min today vs ${comparison.avgDurationMinutes} min avg",
+                style = TabularStyle.copy(
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Avg Speed: ${String.format(Locale.US, "%.0f km/h", comparison.avgSpeedKmh)}",
-                    style = MaterialTheme.typography.labelMedium
+            Text(
+                text = deltaText,
+                style = TabularStyle.copy(
+                    color = deltaColor,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    text = "Avg Stopped: ${comparison.avgStoppedMinutes}m",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Text(
-                    text = "Avg Score: ${comparison.avgSafetyScore}",
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
+            )
         }
+        Text(
+            text = String.format(
+                Locale.US,
+                "Avg %.0f km/h  ·  Avg Stopped %dm  ·  Avg Score %d",
+                comparison.avgSpeedKmh,
+                comparison.avgStoppedMinutes,
+                comparison.avgSafetyScore
+            ),
+            style = TabularStyle.copy(color = TextSecondary, fontSize = 12.5.sp)
+        )
     }
 }
 
 @Composable
-private fun EventTimelineCard(events: List<DriveEvent>) {
+private fun EventTimelineSection(events: List<DriveEvent>) {
     val context = LocalContext.current
-    val timeFmt = SimpleDateFormat("h:mm:ss a", Locale.getDefault())
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val hasAnyLocation = events.any { it.latitude != null && it.longitude != null }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Driving Event Timeline",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                if (hasAnyLocation) {
-                    Text(
-                        text = "Tap any event with a pin to open its location in Google Maps",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = "Driving Event Timeline",
+            color = TextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (hasAnyLocation) {
+            Text(
+                text = "Tap any pin to open in Google Maps",
+                color = TextMuted,
+                fontSize = 12.sp
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+
+        if (events.isEmpty()) {
+            Text(
+                text = "Clean drive — no harsh braking, rapid acceleration, or screen-unlock events recorded.",
+                color = TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        } else {
+            events.forEachIndexed { idx, ev ->
+                if (idx > 0) {
+                    HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                }
+
+                val (label, dotColor, detail) = when (ev.eventType) {
+                    "HARSH_BRAKE" -> Triple(
+                        "Harsh Brake",
+                        CoralSoft,
+                        String.format(
+                            Locale.US,
+                            "%.0f → %.0f km/h (%.1f m/s²)",
+                            ev.speedBeforeKmh,
+                            ev.speedAfterKmh,
+                            ev.deltaMps2
+                        )
+                    )
+                    "RAPID_ACCEL" -> Triple(
+                        "Rapid Acceleration",
+                        AmberWarning,
+                        String.format(
+                            Locale.US,
+                            "%.0f → %.0f km/h (+%.1f m/s²)",
+                            ev.speedBeforeKmh,
+                            ev.speedAfterKmh,
+                            ev.deltaMps2
+                        )
+                    )
+                    else -> Triple(
+                        "Screen Unlock",
+                        LavenderAccent,
+                        String.format(Locale.US, "Phone unlocked at %.0f km/h", ev.speedAfterKmh)
                     )
                 }
-            }
 
-            if (events.isEmpty()) {
-                Text(
-                    text = "Clean drive — no harsh braking, rapid acceleration, or screen-unlock events recorded.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                events.forEach { ev ->
-                    val (label, dotColor, detail) = when (ev.eventType) {
-                        "HARSH_BRAKE" -> Triple(
-                            "Harsh Brake",
-                            CoralDanger,
-                            String.format(
-                                Locale.US,
-                                "%.0f → %.0f km/h (%.1f m/s²)",
-                                ev.speedBeforeKmh,
-                                ev.speedAfterKmh,
-                                ev.deltaMps2
-                            )
+                val lat = ev.latitude
+                val lng = ev.longitude
+                val hasLocation = lat != null && lng != null
+                val timeLabel = timeFmt.format(Date(ev.timestampMillis)).lowercase(Locale.getDefault())
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (hasLocation) {
+                                Modifier.clickable {
+                                    openEventInMaps(
+                                        context = context,
+                                        lat = lat,
+                                        lng = lng,
+                                        label = "$label ($timeLabel)"
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            }
                         )
-                        "RAPID_ACCEL" -> Triple(
-                            "Rapid Acceleration",
-                            AmberWarning,
-                            String.format(
-                                Locale.US,
-                                "%.0f → %.0f km/h (+%.1f m/s²)",
-                                ev.speedBeforeKmh,
-                                ev.speedAfterKmh,
-                                ev.deltaMps2
-                            )
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = label,
+                            color = TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        else -> Triple(
-                            "Screen Unlock",
-                            CyanAccent,
-                            String.format(Locale.US, "Phone unlocked at %.0f km/h", ev.speedAfterKmh)
+                        Text(
+                            text = detail,
+                            style = TabularStyle.copy(color = TextSecondary, fontSize = 12.5.sp)
                         )
                     }
-
-                    val lat = ev.latitude
-                    val lng = ev.longitude
-                    val hasLocation = lat != null && lng != null
-                    val timeLabel = timeFmt.format(Date(ev.timestampMillis))
-
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .then(
-                                if (hasLocation) {
-                                    Modifier.clickable {
-                                        openEventInMaps(
-                                            context = context,
-                                            lat = lat,
-                                            lng = lng,
-                                            label = "$label ($timeLabel)"
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
+                        Text(
+                            text = timeLabel,
+                            style = TabularStyle.copy(color = TextMuted, fontSize = 12.sp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = label, style = MaterialTheme.typography.titleMedium)
-                            Text(text = detail, style = MaterialTheme.typography.labelMedium)
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = timeLabel,
-                                style = MaterialTheme.typography.labelMedium
+                        if (hasLocation) {
+                            Icon(
+                                imageVector = Icons.Rounded.Place,
+                                contentDescription = "Open in Google Maps",
+                                tint = CoralSoft.copy(alpha = 0.92f),
+                                modifier = Modifier.size(19.dp)
                             )
-                            if (hasLocation) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Place,
-                                    contentDescription = "Open in Google Maps",
-                                    tint = CyanAccent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
                         }
                     }
                 }
@@ -585,110 +736,9 @@ private fun openEventInMaps(
     }
 }
 
-@Composable
-private fun TrafficSplitCard(
-    movingSeconds: Int,
-    stoppedSeconds: Int
-) {
-    val total = (movingSeconds + stoppedSeconds).coerceAtLeast(1)
-    val movingFraction = (movingSeconds.toFloat() / total).coerceIn(0.05f, 0.95f)
-    val stoppedPct = ((stoppedSeconds.toFloat() / total) * 100f).roundToInt()
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = "Moving vs. Traffic Time", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    text = "$stoppedPct% stopped",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AmberWarning
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(movingFraction)
-                        .fillMaxHeight()
-                        .background(EmeraldAccent)
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f - movingFraction)
-                        .fillMaxHeight()
-                        .background(AmberWarning)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(text = "Moving", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        text = formatDurationSeconds(movingSeconds),
-                        fontWeight = FontWeight.Bold,
-                        color = EmeraldAccent
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(text = "Stopped / Traffic", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        text = formatDurationSeconds(stoppedSeconds),
-                        fontWeight = FontWeight.Bold,
-                        color = AmberWarning
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun formatDurationSeconds(seconds: Int): String {
+private fun formatCompactMinutes(seconds: Int): String {
     val mins = seconds / 60
-    val secs = seconds % 60
-    return if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
-}
-
-@Composable
-private fun DetailMetricTile(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    tint: Color,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-            Text(text = label, style = MaterialTheme.typography.labelMedium)
-        }
-    }
+    return if (mins > 0) "${mins}m" else "${seconds}s"
 }
 
 @Composable
@@ -703,11 +753,19 @@ private fun BreakdownRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
-            Text(text = label, style = MaterialTheme.typography.titleMedium)
-            Text(text = detail, style = MaterialTheme.typography.labelMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = label, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(text = detail, color = TextMuted, fontSize = 12.sp)
         }
-        Text(text = value, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = valueColor)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = TabularStyle.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                color = valueColor
+            )
+        )
     }
 }
 

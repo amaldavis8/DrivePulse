@@ -9,6 +9,8 @@ import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
 import com.drivepulse.app.data.local.PairedCarConfig
 import com.drivepulse.app.data.repository.DriveRepository
+import com.drivepulse.app.domain.DrivePulseBackup
+import com.drivepulse.app.domain.RestoreResult
 import com.drivepulse.app.domain.RouteComparison
 import com.drivepulse.app.domain.RouteIntelligence
 import com.drivepulse.app.domain.SafetyRating
@@ -94,6 +96,7 @@ data class DashboardUiState(
     val totalDistractions: Int = 0,
     val allTrips: List<DriveSession> = emptyList(),
     val feedItems: List<DriveFeedItem> = emptyList(),
+    val allFeedItems: List<DriveFeedItem> = emptyList(),
     val activeJourney: Journey? = null,
     val selectedTrip: DriveSession? = null,
     val selectedTripEvents: List<DriveEvent> = emptyList(),
@@ -198,23 +201,9 @@ class DashboardViewModel(
             if (legs.isEmpty()) null else buildJourneySummary(journey, legs)
         }.associateBy { it.journey.id }
 
-        // Build collapsed feed for filteredTrips
-        val feedItems = mutableListOf<DriveFeedItem>()
-        val emittedJourneyIds = mutableSetOf<Long>()
-        for (trip in filteredTrips) {
-            val jId = trip.journeyId
-            if (jId != null && journeysById.containsKey(jId)) {
-                if (emittedJourneyIds.add(jId)) {
-                    val legsInRange = filteredTrips.filter { it.journeyId == jId }
-                    feedItems += DriveFeedItem.JourneyGroup(
-                        buildJourneySummary(journeysById.getValue(jId), legsInRange)
-                    )
-                }
-            } else {
-                feedItems += DriveFeedItem.SingleTrip(trip)
-            }
-        }
-        feedItems.sortByDescending { it.sortTimeMillis }
+        // Build collapsed feed for filteredTrips and full history
+        val feedItems = buildFeedItems(filteredTrips, journeysById)
+        val allFeedItems = buildFeedItems(allTrips, journeysById)
 
         val selectedTrip = selection.tripId?.let { id -> allTrips.find { it.id == id } }
         val routeComparison = selectedTrip?.let { RouteIntelligence.analyzeForTrip(it, allTrips) }
@@ -239,6 +228,7 @@ class DashboardViewModel(
             totalDistractions = distractions,
             allTrips = allTrips,
             feedItems = feedItems,
+            allFeedItems = allFeedItems,
             activeJourney = activeJourney,
             selectedTrip = selectedTrip,
             selectedTripEvents = selection.tripEvents,
@@ -248,6 +238,29 @@ class DashboardViewModel(
             pairedCarConfig = carConfig,
             readiness = readiness
         )
+    }
+
+    private fun buildFeedItems(
+        trips: List<DriveSession>,
+        journeysById: Map<Long, Journey>
+    ): List<DriveFeedItem> {
+        val result = mutableListOf<DriveFeedItem>()
+        val emittedJourneyIds = mutableSetOf<Long>()
+        for (trip in trips) {
+            val jId = trip.journeyId
+            if (jId != null && journeysById.containsKey(jId)) {
+                if (emittedJourneyIds.add(jId)) {
+                    val legs = trips.filter { it.journeyId == jId }
+                    result += DriveFeedItem.JourneyGroup(
+                        buildJourneySummary(journeysById.getValue(jId), legs)
+                    )
+                }
+            } else {
+                result += DriveFeedItem.SingleTrip(trip)
+            }
+        }
+        result.sortByDescending { it.sortTimeMillis }
+        return result
     }
 
     private fun buildJourneySummary(journey: Journey, legs: List<DriveSession>): JourneySummary {
@@ -340,6 +353,21 @@ class DashboardViewModel(
         if (trips.isEmpty()) return
         viewModelScope.launch {
             repository.importTrips(trips)
+        }
+    }
+
+    fun updateTripNameAndNote(tripId: Long, tripName: String, note: String) {
+        viewModelScope.launch {
+            repository.updateTripNameAndNote(tripId, tripName, note)
+        }
+    }
+
+    suspend fun buildFullBackup(): DrivePulseBackup = repository.buildFullBackup()
+
+    fun restoreFullBackup(backup: DrivePulseBackup, onComplete: (RestoreResult) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.restoreFullBackup(backup)
+            onComplete(result)
         }
     }
 

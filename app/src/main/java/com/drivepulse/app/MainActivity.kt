@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.drivepulse.app.domain.BackupSerializer
 import com.drivepulse.app.domain.CsvExporter
 import com.drivepulse.app.service.DriveTrackerService
 import com.drivepulse.app.ui.dashboard.BluetoothDeviceItem
@@ -29,6 +33,12 @@ import com.drivepulse.app.ui.dashboard.DashboardViewModel
 import com.drivepulse.app.ui.dashboard.JourneyDetailScreen
 import com.drivepulse.app.ui.dashboard.TripDetailScreen
 import com.drivepulse.app.ui.theme.DrivePulseTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -46,23 +56,109 @@ class MainActivity : ComponentActivity() {
         refreshPairedDevices()
     }
 
+    private val csvSaveLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val tripsSnapshot = viewModel.uiState.value.allTrips
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    CsvExporter.writeCsvToUri(this@MainActivity, uri, tripsSnapshot)
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (ok) "Saved ${tripsSnapshot.size} trips to CSV" else "Could not save CSV file",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     private val csvImportLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val imported = CsvExporter.readCsvFromUri(this, uri)
-            if (imported.isNotEmpty()) {
-                viewModel.importTrips(imported)
-                Toast.makeText(this, "Imported ${imported.size} trips", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "No valid DrivePulse trips found in CSV", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    CsvExporter.readCsvFromUri(this@MainActivity, uri)
+                }
+                if (imported.isNotEmpty()) {
+                    viewModel.importTrips(imported)
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Imported ${imported.size} trips",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "No valid DrivePulse trips found in CSV",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private val jsonBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val backup = withContext(Dispatchers.IO) {
+                    viewModel.buildFullBackup()
+                }
+                val ok = withContext(Dispatchers.IO) {
+                    BackupSerializer.writeBackupToUri(this@MainActivity, uri, backup)
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (ok) {
+                        "Backed up ${backup.trips.size} trips, ${backup.journeys.size} journeys & ${backup.events.size} events"
+                    } else {
+                        "Could not save JSON backup"
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private val jsonRestoreLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val backup = withContext(Dispatchers.IO) {
+                    BackupSerializer.readBackupFromUri(this@MainActivity, uri)
+                }
+                if (backup == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Invalid DrivePulse JSON backup file",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+                viewModel.restoreFullBackup(backup) { result ->
+                    val summary = buildString {
+                        append("Restored ${result.tripsAdded} trips")
+                        if (result.journeysAdded > 0) append(", ${result.journeysAdded} journeys")
+                        if (result.eventsAdded > 0) append(", ${result.eventsAdded} events")
+                        if (result.tripsSkipped > 0) append(" (${result.tripsSkipped} duplicates skipped)")
+                    }
+                    Toast.makeText(this@MainActivity, summary, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         requestEssentialPermissions()
 
         setContent {
@@ -78,7 +174,10 @@ class MainActivity : ComponentActivity() {
                             events = uiState.selectedTripEvents,
                             routeComparison = uiState.selectedTripRouteComparison,
                             onBack = { viewModel.closeTripDetail() },
-                            onDelete = { viewModel.deleteTrip(selectedTrip) }
+                            onDelete = { viewModel.deleteTrip(selectedTrip) },
+                            onUpdateTripNameAndNote = { name, note ->
+                                viewModel.updateTripNameAndNote(selectedTrip.id, name, note)
+                            }
                         )
                     }
                     selectedJourney != null -> {
@@ -111,13 +210,23 @@ class MainActivity : ComponentActivity() {
                             onOpenLocationSettings = { openAppDetailsSettings() },
                             onOpenBatterySettings = { openBatterySettings() },
                             onExportCsv = {
+                                csvSaveLauncher.launch(CsvExporter.defaultExportFileName())
+                            },
+                            onShareCsv = {
                                 val ok = CsvExporter.exportAndShare(this, uiState.allTrips)
                                 if (!ok) {
-                                    Toast.makeText(this, "Could not export CSV", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, "Could not share CSV", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onImportCsv = {
                                 csvImportLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
+                            },
+                            onExportJsonBackup = {
+                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                jsonBackupLauncher.launch("DrivePulse_Backup_$stamp.json")
+                            },
+                            onRestoreJsonBackup = {
+                                jsonRestoreLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                             },
                             onToggleLiveTracking = {
                                 if (uiState.liveTelemetry.isTracking || uiState.liveTelemetry.awaitingAndroidAuto) {

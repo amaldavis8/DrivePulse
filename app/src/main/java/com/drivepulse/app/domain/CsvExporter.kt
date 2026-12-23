@@ -84,11 +84,26 @@ object CsvExporter {
         }.getOrDefault(emptyList())
     }
 
+    fun defaultExportFileName(): String {
+        val dateStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        return "DrivePulse_Trips_$dateStamp.csv"
+    }
+
+    fun writeCsvToUri(context: Context, uri: Uri, trips: List<DriveSession>): Boolean {
+        return runCatching {
+            val content = buildCsvContent(trips)
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(content.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            } ?: return false
+            true
+        }.getOrDefault(false)
+    }
+
     fun exportAndShare(context: Context, trips: List<DriveSession>): Boolean {
         return runCatching {
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val dateStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-            val csvFile = File(exportDir, "DrivePulse_Trips_$dateStamp.csv")
+            val csvFile = File(exportDir, defaultExportFileName())
             csvFile.writeText(buildCsvContent(trips), Charsets.UTF_8)
 
             val uri = FileProvider.getUriForFile(

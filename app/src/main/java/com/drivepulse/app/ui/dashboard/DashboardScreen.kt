@@ -2,12 +2,16 @@ package com.drivepulse.app.ui.dashboard
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +21,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,14 +39,16 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Upload
@@ -46,35 +56,35 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,22 +92,50 @@ import androidx.compose.ui.unit.sp
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
 import com.drivepulse.app.data.local.PairedCarConfig
-import com.drivepulse.app.domain.SafetyRating
 import com.drivepulse.app.service.LiveTelemetryState
 import com.drivepulse.app.ui.theme.AmberWarning
-import com.drivepulse.app.ui.theme.CoralDanger
-import com.drivepulse.app.ui.theme.CyanAccent
-import com.drivepulse.app.ui.theme.EmeraldAccent
+import com.drivepulse.app.ui.theme.CoralSoft
+import com.drivepulse.app.ui.theme.DrivePlumFill
+import com.drivepulse.app.ui.theme.DustyRosePlum
+import com.drivepulse.app.ui.theme.HairlineBorder
+import com.drivepulse.app.ui.theme.IndigoSurface
+import com.drivepulse.app.ui.theme.IndigoSurfaceElevated
+import com.drivepulse.app.ui.theme.LavenderAccent
 import com.drivepulse.app.ui.theme.ObsidianBg
-import com.drivepulse.app.ui.theme.SlateBorder
-import com.drivepulse.app.ui.theme.SlateSurface
-import com.drivepulse.app.ui.theme.SlateSurfaceElevated
+import com.drivepulse.app.ui.theme.OrchidSoft
+import com.drivepulse.app.ui.theme.PulseDockActiveBrush
+import com.drivepulse.app.ui.theme.PulseDriveRimBrush
+import com.drivepulse.app.ui.theme.PulseSignatureBrush
+import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.TextSecondary
+import com.drivepulse.app.ui.theme.VioletDeep
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private enum class LogbookFilter(val label: String) {
+    ALL("All"),
+    ROAD_TRIPS("Road Trips"),
+    BELOW_90("< 90")
+}
+
+private sealed interface LogbookRow {
+    val key: String
+    data class DateHeader(val label: String) : LogbookRow {
+        override val key: String get() = "header_$label"
+    }
+    data class FeedEntry(val item: DriveFeedItem, val showDividerAbove: Boolean) : LogbookRow {
+        override val key: String
+            get() = when (item) {
+                is DriveFeedItem.SingleTrip -> "trip_${item.trip.id}"
+                is DriveFeedItem.JourneyGroup -> "journey_${item.summary.journey.id}"
+            }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,251 +154,189 @@ fun DashboardScreen(
     onOpenLocationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onExportCsv: () -> Unit,
+    onShareCsv: () -> Unit,
     onImportCsv: () -> Unit,
+    onExportJsonBackup: () -> Unit,
+    onRestoreJsonBackup: () -> Unit,
     onToggleLiveTracking: () -> Unit
 ) {
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val coroutineScope = rememberCoroutineScope()
+
     var showSettingsSheet by remember { mutableStateOf(false) }
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedTripIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showGroupDialog by remember { mutableStateOf(false) }
     var showStartJourneyDialog by remember { mutableStateOf(false) }
+    var showDriveConfirmDialog by remember { mutableStateOf(false) }
     var journeyNameInput by remember { mutableStateOf("") }
+    var logbookFilter by remember { mutableStateOf(LogbookFilter.ALL) }
 
-    val needsPermissionAttention =
-        !uiState.readiness.hasBackgroundLocation || !uiState.readiness.isBatteryUnrestricted
+    val isTracking = uiState.liveTelemetry.isTracking || uiState.liveTelemetry.awaitingAndroidAuto
+    val openSettings = {
+        onRefreshBluetoothDevices()
+        showSettingsSheet = true
+    }
 
-    Scaffold(
-        containerColor = ObsidianBg,
-        bottomBar = {
-            if (isSelectionMode) {
-                Surface(
-                    color = SlateSurfaceElevated,
-                    border = BorderStroke(1.dp, SlateBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${selectedTripIds.size} selected",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                onClick = {
-                                    isSelectionMode = false
-                                    selectedTripIds = emptySet()
-                                }
-                            ) {
-                                Text("Cancel")
-                            }
-                            Button(
-                                enabled = selectedTripIds.isNotEmpty(),
-                                onClick = {
-                                    journeyNameInput = ""
-                                    showGroupDialog = true
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldAccent,
-                                    contentColor = ObsidianBg
-                                )
-                            ) {
-                                Text("Club into Journey", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    ) { innerPadding ->
-        LazyColumn(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+    ) {
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 16.dp,
-                bottom = 32.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                DashboardHeader(
-                    monthTitle = uiState.currentMonthTitle,
-                    totalTrips = uiState.totalTripsLogged,
-                    isTracking = uiState.liveTelemetry.isTracking || uiState.liveTelemetry.awaitingAndroidAuto,
-                    onToggleLiveTracking = onToggleLiveTracking,
-                    onOpenSettings = {
-                        onRefreshBluetoothDevices()
-                        showSettingsSheet = true
+                .statusBarsPadding()
+        ) { page ->
+            when (page) {
+                0 -> OverviewPage(
+                    uiState = uiState,
+                    isTracking = isTracking,
+                    onOpenSettings = openSettings,
+                    onSelectSummaryRange = onSelectSummaryRange,
+                    onOpenTripDetail = onOpenTripDetail,
+                    onOpenJourneyDetail = onOpenJourneyDetail,
+                    onFinishActiveJourney = onFinishActiveJourney,
+                    onOpenLocationSettings = onOpenLocationSettings,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    onSeeAllTrips = {
+                        coroutineScope.launch { pagerState.animateScrollToPage(1) }
                     }
                 )
-            }
-
-            item {
-                AnimatedVisibility(
-                    visible = uiState.liveTelemetry.isTracking || uiState.liveTelemetry.awaitingAndroidAuto
-                ) {
-                    LiveTrackingBanner(live = uiState.liveTelemetry)
-                }
-            }
-
-            uiState.activeJourney?.let { activeJourney ->
-                item {
-                    ActiveJourneyBanner(
-                        journey = activeJourney,
-                        onFinish = onFinishActiveJourney
-                    )
-                }
-            }
-
-            if (needsPermissionAttention) {
-                item {
-                    PermissionWarningBanner(
-                        readiness = uiState.readiness,
-                        onOpenLocationSettings = onOpenLocationSettings,
-                        onOpenBatterySettings = onOpenBatterySettings
-                    )
-                }
-            }
-
-            item {
-                SummaryRangeSelector(
-                    selected = uiState.selectedRange,
-                    onSelect = onSelectSummaryRange
-                )
-            }
-
-            item {
-                HeroSafetyCard(
-                    rangeLabel = uiState.selectedRange.titleLabel,
-                    score = uiState.overallSafetyScore,
-                    rating = uiState.safetyRating,
-                    tripCount = uiState.periodTripCount
-                )
-            }
-
-            item {
-                StatsRow(
-                    distanceKm = uiState.totalDistanceKm,
-                    hoursBehindWheel = uiState.totalHoursBehindWheel,
-                    avgSpeedKmh = uiState.averageSpeedKmh
-                )
-            }
-
-            uiState.longestTrip?.let { longest ->
-                item {
-                    LongestTripCard(
-                        trip = longest,
-                        rangeShortLabel = uiState.selectedRange.shortLabel,
-                        onClick = { onOpenTripDetail(longest.id) }
-                    )
-                }
-            }
-
-            item {
-                HabitBreakdownCard(
-                    rangeLabel = uiState.selectedRange.titleLabel,
-                    smoothBrakingRatio = uiState.smoothBrakingRatio,
-                    harshBrakes = uiState.totalHarshBrakes,
-                    smoothAccelerationRatio = uiState.smoothAccelerationRatio,
-                    rapidAccelerations = uiState.totalRapidAccelerations,
-                    focusRatio = uiState.focusRatio,
-                    distractions = uiState.totalDistractions
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Recent Drives",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                journeyNameInput = ""
-                                showStartJourneyDialog = true
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("Road Trip", fontSize = 12.sp)
+                1 -> TripsLogbookPage(
+                    uiState = uiState,
+                    isTracking = isTracking,
+                    selectedFilter = logbookFilter,
+                    onSelectFilter = { logbookFilter = it },
+                    isSelectionMode = isSelectionMode,
+                    selectedTripIds = selectedTripIds,
+                    onToggleSelectionMode = {
+                        isSelectionMode = !isSelectionMode
+                        if (!isSelectionMode) selectedTripIds = emptySet()
+                    },
+                    onToggleTripSelection = { tripId ->
+                        selectedTripIds = if (selectedTripIds.contains(tripId)) {
+                            selectedTripIds - tripId
+                        } else {
+                            selectedTripIds + tripId
                         }
-                        OutlinedButton(
-                            onClick = {
-                                isSelectionMode = !isSelectionMode
-                                if (!isSelectionMode) selectedTripIds = emptySet()
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(if (isSelectionMode) "Done" else "Club", fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            items(
-                items = uiState.feedItems,
-                key = { item ->
-                    when (item) {
-                        is DriveFeedItem.SingleTrip -> "trip_${item.trip.id}"
-                        is DriveFeedItem.JourneyGroup -> "journey_${item.summary.journey.id}"
-                    }
-                }
-            ) { feedItem ->
-                when (feedItem) {
-                    is DriveFeedItem.JourneyGroup -> {
-                        JourneyGroupCard(
-                            summary = feedItem.summary,
-                            onClick = { onOpenJourneyDetail(feedItem.summary.journey.id) }
-                        )
-                    }
-                    is DriveFeedItem.SingleTrip -> {
-                        val isChecked = selectedTripIds.contains(feedItem.trip.id)
-                        RecentDriveCard(
-                            trip = feedItem.trip,
-                            selectionMode = isSelectionMode,
-                            selected = isChecked,
-                            onClick = {
-                                if (isSelectionMode) {
-                                    selectedTripIds = if (isChecked) {
-                                        selectedTripIds - feedItem.trip.id
-                                    } else {
-                                        selectedTripIds + feedItem.trip.id
-                                    }
-                                } else {
-                                    onOpenTripDetail(feedItem.trip.id)
-                                }
-                            }
-                        )
-                    }
-                }
+                    },
+                    onOpenStartJourneyDialog = {
+                        journeyNameInput = ""
+                        showStartJourneyDialog = true
+                    },
+                    onFinishActiveJourney = onFinishActiveJourney,
+                    onOpenSettings = openSettings,
+                    onOpenTripDetail = onOpenTripDetail,
+                    onOpenJourneyDetail = onOpenJourneyDetail
+                )
             }
         }
+
+        // Bottom overlay: Selection bar when clubbing trips, otherwise floating pill dock + Drive button
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            ObsidianBg.copy(alpha = 0.86f),
+                            ObsidianBg.copy(alpha = 0.96f)
+                        )
+                    )
+                )
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            if (isSelectionMode && pagerState.currentPage == 1) {
+                SelectionActionBar(
+                    selectedCount = selectedTripIds.size,
+                    onCancel = {
+                        isSelectionMode = false
+                        selectedTripIds = emptySet()
+                    },
+                    onClub = {
+                        journeyNameInput = ""
+                        showGroupDialog = true
+                    }
+                )
+            } else {
+                FloatingBottomDock(
+                    currentPage = pagerState.currentPage,
+                    isTracking = isTracking,
+                    onSelectPage = { targetPage ->
+                        if (targetPage != 1 && isSelectionMode) {
+                            isSelectionMode = false
+                            selectedTripIds = emptySet()
+                        }
+                        coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
+                    },
+                    onDriveClick = { showDriveConfirmDialog = true }
+                )
+            }
+        }
+    }
+
+    if (showDriveConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDriveConfirmDialog = false },
+            containerColor = IndigoSurfaceElevated,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = if (isTracking) "Stop Drive Tracking?" else "Start Manual Drive Tracking?",
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isTracking) {
+                        "Stop the active tracking session and save this trip if it is at least 0.2 km."
+                    } else {
+                        "Start recording speed, distance, and driving events offline using GPS."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDriveConfirmDialog = false
+                        onToggleLiveTracking()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isTracking) CoralSoft else OrchidSoft,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(if (isTracking) "Stop Tracking" else "Start Tracking", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDriveConfirmDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 
     if (showGroupDialog) {
         AlertDialog(
             onDismissRequest = { showGroupDialog = false },
-            containerColor = SlateSurface,
-            title = { Text("Name This Journey") },
+            containerColor = IndigoSurfaceElevated,
+            titleContentColor = TextPrimary,
+            title = { Text("Name This Journey", fontWeight = FontWeight.SemiBold) },
             text = {
                 OutlinedTextField(
                     value = journeyNameInput,
                     onValueChange = { journeyNameInput = it },
-                    placeholder = { Text("e.g., Munnar Trip") },
+                    placeholder = { Text("e.g., Munnar Trip", color = TextMuted) },
                     singleLine = true,
+                    colors = midnightTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -372,13 +348,20 @@ fun DashboardScreen(
                         showGroupDialog = false
                         isSelectionMode = false
                         selectedTripIds = emptySet()
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrchidSoft,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Save Journey")
+                    Text("Save Journey", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showGroupDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showGroupDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
             }
         )
     }
@@ -386,10 +369,12 @@ fun DashboardScreen(
     if (showStartJourneyDialog) {
         AlertDialog(
             onDismissRequest = { showStartJourneyDialog = false },
-            containerColor = SlateSurface,
-            title = { Text("Start Multi-Day Road Trip") },
+            containerColor = IndigoSurfaceElevated,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Start Multi-Day Road Trip", fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Every drive Android Auto logs will automatically be clubbed into this journey until you tap Finish.",
                         style = MaterialTheme.typography.bodyMedium
@@ -397,8 +382,9 @@ fun DashboardScreen(
                     OutlinedTextField(
                         value = journeyNameInput,
                         onValueChange = { journeyNameInput = it },
-                        placeholder = { Text("e.g., Munnar Trip") },
+                        placeholder = { Text("e.g., Munnar Trip", color = TextMuted) },
                         singleLine = true,
+                        colors = midnightTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -409,13 +395,20 @@ fun DashboardScreen(
                     onClick = {
                         onStartActiveJourney(journeyNameInput.trim())
                         showStartJourneyDialog = false
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrchidSoft,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Start Journey")
+                    Text("Start Journey", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showStartJourneyDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showStartJourneyDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
             }
         )
     }
@@ -423,7 +416,8 @@ fun DashboardScreen(
     if (showSettingsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSettingsSheet = false },
-            containerColor = SlateSurface
+            containerColor = IndigoSurface,
+            contentColor = TextPrimary
         ) {
             SettingsBottomSheet(
                 carConfig = uiState.pairedCarConfig,
@@ -438,11 +432,1137 @@ fun DashboardScreen(
                     showSettingsSheet = false
                     onExportCsv()
                 },
+                onShareCsv = {
+                    showSettingsSheet = false
+                    onShareCsv()
+                },
                 onImportCsv = {
                     showSettingsSheet = false
                     onImportCsv()
+                },
+                onExportJsonBackup = {
+                    showSettingsSheet = false
+                    onExportJsonBackup()
+                },
+                onRestoreJsonBackup = {
+                    showSettingsSheet = false
+                    onRestoreJsonBackup()
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun OverviewPage(
+    uiState: DashboardUiState,
+    isTracking: Boolean,
+    onOpenSettings: () -> Unit,
+    onSelectSummaryRange: (SummaryRange) -> Unit,
+    onOpenTripDetail: (Long) -> Unit,
+    onOpenJourneyDetail: (Long) -> Unit,
+    onFinishActiveJourney: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onSeeAllTrips: () -> Unit
+) {
+    val needsPermissionAttention =
+        !uiState.readiness.hasBackgroundLocation || !uiState.readiness.isBatteryUnrestricted
+    val recentPreview = remember(uiState.feedItems) { uiState.feedItems.take(3) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 18.dp,
+            end = 18.dp,
+            top = 14.dp,
+            bottom = 118.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item {
+            MinimalHeader(
+                title = uiState.currentMonthTitle,
+                showTrackingDot = isTracking,
+                onOpenSettings = onOpenSettings
+            )
+        }
+
+        if (isTracking) {
+            item {
+                LiveTrackingBanner(live = uiState.liveTelemetry)
+            }
+        }
+
+        uiState.activeJourney?.let { activeJourney ->
+            item {
+                ActiveJourneyBanner(
+                    journey = activeJourney,
+                    onFinish = onFinishActiveJourney
+                )
+            }
+        }
+
+        if (needsPermissionAttention) {
+            item {
+                PermissionWarningBanner(
+                    readiness = uiState.readiness,
+                    onOpenLocationSettings = onOpenLocationSettings,
+                    onOpenBatterySettings = onOpenBatterySettings
+                )
+            }
+        }
+
+        item {
+            SummaryRangeSelector(
+                selected = uiState.selectedRange,
+                onSelect = onSelectSummaryRange
+            )
+        }
+
+        item {
+            PulseAmbientHeroBox(
+                score = uiState.overallSafetyScore,
+                modifier = Modifier.padding(vertical = 4.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${uiState.selectedRange.titleLabel} Safety Score",
+                            color = TextPrimary.copy(alpha = 0.90f),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        ScoreStatusPill(
+                            rating = uiState.safetyRating,
+                            score = uiState.overallSafetyScore
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = uiState.overallSafetyScore.toString(),
+                            style = TabularStyle.copy(
+                                color = TextPrimary,
+                                fontSize = 54.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 56.sp
+                            )
+                        )
+                        Text(
+                            text = "/ 100",
+                            style = TabularStyle.copy(
+                                color = TextMuted,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            modifier = Modifier.padding(bottom = 9.dp)
+                        )
+                    }
+
+                    PulseSegmentedMeter(
+                        score = uiState.overallSafetyScore,
+                        segmentCount = 24,
+                        barHeight = 26.dp
+                    )
+                }
+            }
+        }
+
+        item {
+            UnifiedTripComputerStrip(
+                metrics = listOf(
+                    String.format(Locale.US, "%.1f km", uiState.totalDistanceKm) to "Distance",
+                    String.format(Locale.US, "%.1f hrs", uiState.totalHoursBehindWheel) to "Behind Wheel",
+                    String.format(Locale.US, "%.0f km/h", uiState.averageSpeedKmh) to "Avg Speed"
+                )
+            )
+        }
+
+        uiState.longestTrip?.let { longest ->
+            item {
+                LongestTripSection(
+                    trip = longest,
+                    onClick = { onOpenTripDetail(longest.id) }
+                )
+            }
+        }
+
+        item {
+            HabitBreakdownSection(
+                smoothBrakingRatio = uiState.smoothBrakingRatio,
+                smoothAccelerationRatio = uiState.smoothAccelerationRatio,
+                focusRatio = uiState.focusRatio
+            )
+        }
+
+        if (recentPreview.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Latest Drives",
+                            color = TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "See all →",
+                            color = LavenderAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onSeeAllTrips)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    recentPreview.forEachIndexed { idx, feedItem ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                        }
+                        when (feedItem) {
+                            is DriveFeedItem.JourneyGroup -> {
+                                LogbookJourneyRow(
+                                    summary = feedItem.summary,
+                                    onClick = { onOpenJourneyDetail(feedItem.summary.journey.id) }
+                                )
+                            }
+                            is DriveFeedItem.SingleTrip -> {
+                                LogbookTripRow(
+                                    trip = feedItem.trip,
+                                    selectionMode = false,
+                                    selected = false,
+                                    onClick = { onOpenTripDetail(feedItem.trip.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripsLogbookPage(
+    uiState: DashboardUiState,
+    isTracking: Boolean,
+    selectedFilter: LogbookFilter,
+    onSelectFilter: (LogbookFilter) -> Unit,
+    isSelectionMode: Boolean,
+    selectedTripIds: Set<Long>,
+    onToggleSelectionMode: () -> Unit,
+    onToggleTripSelection: (Long) -> Unit,
+    onOpenStartJourneyDialog: () -> Unit,
+    onFinishActiveJourney: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenTripDetail: (Long) -> Unit,
+    onOpenJourneyDetail: (Long) -> Unit
+) {
+    val allFeedItems = remember(uiState.allFeedItems, selectedFilter) {
+        when (selectedFilter) {
+            LogbookFilter.ALL -> uiState.allFeedItems
+            LogbookFilter.ROAD_TRIPS -> uiState.allFeedItems.filterIsInstance<DriveFeedItem.JourneyGroup>()
+            LogbookFilter.BELOW_90 -> uiState.allFeedItems.filter { item ->
+                when (item) {
+                    is DriveFeedItem.SingleTrip -> item.trip.safetyScore < 90
+                    is DriveFeedItem.JourneyGroup -> item.summary.combinedSafetyScore < 90
+                }
+            }
+        }
+    }
+
+    val rows = remember(allFeedItems) { buildGroupedLogbookRows(allFeedItems) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 118.dp)
+    ) {
+        item {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                MinimalHeader(
+                    title = "Trip Logbook",
+                    showTrackingDot = isTracking,
+                    onOpenSettings = onOpenSettings
+                )
+            }
+        }
+
+        if (uiState.activeJourney != null) {
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    ActiveJourneyBanner(
+                        journey = uiState.activeJourney,
+                        onFinish = onFinishActiveJourney
+                    )
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LogbookActionChip(
+                    icon = Icons.Rounded.Route,
+                    label = "Road Trip",
+                    active = false,
+                    onClick = onOpenStartJourneyDialog
+                )
+                LogbookActionChip(
+                    icon = Icons.Rounded.Layers,
+                    label = if (isSelectionMode) "Done" else "Club",
+                    active = isSelectionMode,
+                    onClick = onToggleSelectionMode
+                )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                LogbookFilter.entries.forEach { filter ->
+                    val isSelected = selectedFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .then(
+                                if (isSelected) {
+                                    Modifier.background(PulseSignatureBrush)
+                                } else {
+                                    Modifier
+                                        .background(IndigoSurface)
+                                        .border(1.dp, HairlineBorder, RoundedCornerShape(999.dp))
+                                }
+                            )
+                            .clickable { onSelectFilter(filter) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = filter.label,
+                            color = if (isSelected) TextPrimary else TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        if (rows.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 64.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = when (selectedFilter) {
+                            LogbookFilter.ROAD_TRIPS -> "No clubbed road trips yet"
+                            LogbookFilter.BELOW_90 -> "No trips scored below 90"
+                            LogbookFilter.ALL -> "No drives logged yet"
+                        },
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = when (selectedFilter) {
+                            LogbookFilter.ROAD_TRIPS -> "Tap Road Trip or Club above to group multi-leg journeys."
+                            LogbookFilter.BELOW_90 -> "Clean driving across your logged trips."
+                            LogbookFilter.ALL -> "Connect Android Auto or tap Drive to start tracking."
+                        },
+                        color = TextMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(
+                items = rows,
+                key = { _, row -> row.key }
+            ) { _, row ->
+                when (row) {
+                    is LogbookRow.DateHeader -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .padding(top = 18.dp, bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = row.label,
+                                color = TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                        }
+                    }
+                    is LogbookRow.FeedEntry -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                        ) {
+                            if (row.showDividerAbove) {
+                                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                            }
+                            when (val entry = row.item) {
+                                is DriveFeedItem.JourneyGroup -> {
+                                    LogbookJourneyRow(
+                                        summary = entry.summary,
+                                        onClick = { onOpenJourneyDetail(entry.summary.journey.id) }
+                                    )
+                                }
+                                is DriveFeedItem.SingleTrip -> {
+                                    val isChecked = selectedTripIds.contains(entry.trip.id)
+                                    LogbookTripRow(
+                                        trip = entry.trip,
+                                        selectionMode = isSelectionMode,
+                                        selected = isChecked,
+                                        onClick = {
+                                            if (isSelectionMode) {
+                                                onToggleTripSelection(entry.trip.id)
+                                            } else {
+                                                onOpenTripDetail(entry.trip.id)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalHeader(
+    title: String,
+    showTrackingDot: Boolean,
+    onOpenSettings: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = "DRIVEPULSE",
+                    color = LavenderAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.8.sp
+                )
+                if (showTrackingDot) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(OrchidSoft)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        IconButton(onClick = onOpenSettings) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "Settings & Backup",
+                tint = Color(0xFFB4B6CD),
+                modifier = Modifier.size(23.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryRangeSelector(
+    selected: SummaryRange,
+    onSelect: (SummaryRange) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(IndigoSurface)
+            .border(1.dp, HairlineBorder, RoundedCornerShape(999.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        SummaryRange.entries.forEach { range ->
+            val isSelected = range == selected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .then(
+                        if (isSelected) {
+                            Modifier.background(PulseSignatureBrush)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable { onSelect(range) }
+                    .padding(vertical = 8.dp)
+            ) {
+                Text(
+                    text = range.shortLabel,
+                    color = if (isSelected) TextPrimary else TextSecondary,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LongestTripSection(
+    trip: DriveSession,
+    onClick: () -> Unit
+) {
+    val label = trip.tripName.ifBlank {
+        SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(trip.startTimeMillis))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "LONGEST TRIP",
+            color = LavenderAccent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.4.sp
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                color = TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Open longest trip",
+                tint = TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = String.format(Locale.US, "%.1f km • %d min • ", trip.distanceKm, trip.durationMinutes),
+                style = TabularStyle.copy(color = TextSecondary, fontSize = 13.sp)
+            )
+            Text(
+                text = "Score ${trip.safetyScore}",
+                style = TabularStyle.copy(
+                    color = if (trip.safetyScore >= 80) DustyRosePlum else scoreAccentColor(trip.safetyScore),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun HabitBreakdownSection(
+    smoothBrakingRatio: Float,
+    smoothAccelerationRatio: Float,
+    focusRatio: Float
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(
+            text = "Habit Breakdown",
+            color = TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        HabitRow(label = "Smooth Braking", ratio = smoothBrakingRatio)
+        HabitRow(label = "Acceleration Smoothness", ratio = smoothAccelerationRatio)
+        HabitRow(label = "Screen Focus", ratio = focusRatio)
+    }
+}
+
+@Composable
+private fun HabitRow(
+    label: String,
+    ratio: Float
+) {
+    val pct = (ratio.coerceIn(0f, 1f) * 100f).roundToInt()
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Normal
+            )
+            Text(
+                text = "$pct%",
+                style = TabularStyle.copy(
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+        GradientProgressBar(ratio = ratio, height = 6.dp)
+    }
+}
+
+@Composable
+private fun LogbookActionChip(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) OrchidSoft.copy(alpha = 0.22f) else IndigoSurface)
+            .border(
+                width = 1.dp,
+                color = if (active) OrchidSoft else HairlineBorder,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) LavenderAccent else TextSecondary,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            color = if (active) TextPrimary else TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun LogbookTripRow(
+    trip: DriveSession,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val timeLabel = timeFmt.format(Date(trip.startTimeMillis)).lowercase(Locale.getDefault())
+    val titleText = trip.tripName.ifBlank {
+        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(trip.startTimeMillis))
+    }
+    val scoreColor = scoreAccentColor(trip.safetyScore)
+    val trafficMinutes = trip.stoppedSeconds / 60
+    val showBrakingHighlight = trip.safetyScore < 80 && trip.harshBrakeCount > 0
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (selected) {
+                    Modifier.background(OrchidSoft.copy(alpha = 0.10f))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selectionMode) {
+            Icon(
+                imageVector = if (selected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                contentDescription = null,
+                tint = if (selected) LavenderAccent else TextMuted,
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .size(20.dp)
+            )
+        } else {
+            ScoreEdgeAccentBar(
+                score = trip.safetyScore,
+                modifier = Modifier.height(42.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+
+        Box(
+            modifier = Modifier.width(42.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = trip.safetyScore.toString(),
+                style = TabularStyle.copy(
+                    color = scoreColor,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = titleText,
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = timeLabel,
+                    style = TabularStyle.copy(
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                )
+            }
+
+            if (trip.note.isNotBlank()) {
+                Text(
+                    text = trip.note,
+                    color = TextSecondary.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    fontStyle = FontStyle.Italic,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                InlineStatIconText(
+                    icon = Icons.Rounded.Route,
+                    text = String.format(Locale.US, "%.1f km", trip.distanceKm)
+                )
+                Text("·", color = TextMuted, fontSize = 11.sp)
+                InlineStatIconText(
+                    icon = Icons.Rounded.Schedule,
+                    text = "${trip.durationMinutes}m"
+                )
+                if (showBrakingHighlight) {
+                    Text("·", color = TextMuted, fontSize = 11.sp)
+                    InlineStatIconText(
+                        icon = Icons.Rounded.WarningAmber,
+                        text = "${trip.harshBrakeCount} harsh ${if (trip.harshBrakeCount == 1) "brake" else "brakes"}",
+                        tint = AmberWarning,
+                        textColor = AmberWarning
+                    )
+                } else {
+                    if (trafficMinutes > 0) {
+                        Text("·", color = TextMuted, fontSize = 11.sp)
+                        InlineStatIconText(
+                            icon = Icons.Rounded.DirectionsCar,
+                            text = "${trafficMinutes}m traffic"
+                        )
+                    }
+                    Text("·", color = TextMuted, fontSize = 11.sp)
+                    InlineStatIconText(
+                        icon = Icons.Rounded.Speed,
+                        text = String.format(Locale.US, "Top %.0f", trip.topSpeedKmh)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogbookJourneyRow(
+    summary: JourneySummary,
+    onClick: () -> Unit
+) {
+    val dateFmt = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
+    val scoreColor = scoreAccentColor(summary.combinedSafetyScore)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ScoreEdgeAccentBar(
+            score = summary.combinedSafetyScore,
+            isJourney = true,
+            modifier = Modifier.height(42.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Box(
+            modifier = Modifier.width(42.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = summary.combinedSafetyScore.toString(),
+                style = TabularStyle.copy(
+                    color = scoreColor,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Luggage,
+                    contentDescription = null,
+                    tint = LavenderAccent,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = summary.journey.name,
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${summary.legs.size} legs",
+                    color = LavenderAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "%s – %s · %.1f km · %dm",
+                    dateFmt.format(Date(summary.earliestStartMillis)),
+                    dateFmt.format(Date(summary.latestStartMillis)),
+                    summary.totalDistanceKm,
+                    summary.totalDurationMinutes
+                ),
+                style = TabularStyle.copy(color = TextSecondary, fontSize = 12.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineStatIconText(
+    icon: ImageVector,
+    text: String,
+    tint: Color = TextMuted,
+    textColor: Color = TextSecondary
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = text,
+            style = TabularStyle.copy(
+                color = textColor,
+                fontSize = 11.5.sp
+            ),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun FloatingBottomDock(
+    currentPage: Int,
+    isTracking: Boolean,
+    onSelectPage: (Int) -> Unit,
+    onDriveClick: () -> Unit
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "DrivePulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "DriveScale"
+    )
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "DriveAlpha"
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Floating dark frosted pill dock
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(56.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(IndigoSurface.copy(alpha = 0.94f))
+                .border(1.dp, HairlineBorder, RoundedCornerShape(999.dp))
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DockTab(
+                label = "Overview",
+                icon = Icons.Rounded.Speed,
+                selected = currentPage == 0,
+                onClick = { onSelectPage(0) },
+                modifier = Modifier.weight(1f)
+            )
+            DockTab(
+                label = "Trips",
+                icon = Icons.Rounded.Route,
+                selected = currentPage == 1,
+                onClick = { onSelectPage(1) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Separated circular Drive / Stop button
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(60.dp)
+                .graphicsLayer {
+                    if (isTracking) {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    }
+                }
+                .clip(CircleShape)
+                .background(
+                    if (isTracking) CoralSoft.copy(alpha = 0.24f) else DrivePlumFill.copy(alpha = 0.96f)
+                )
+                .border(
+                    width = 1.5.dp,
+                    brush = if (isTracking) {
+                        Brush.sweepGradient(listOf(CoralSoft, AmberWarning, CoralSoft))
+                    } else {
+                        PulseDriveRimBrush
+                    },
+                    shape = CircleShape
+                )
+                .clickable(onClick = onDriveClick)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.alpha(if (isTracking) pulseAlpha else 1f)
+            ) {
+                Icon(
+                    imageVector = if (isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isTracking) "Stop tracking" else "Start drive",
+                    tint = if (isTracking) CoralSoft else TextPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+                Text(
+                    text = if (isTracking) "Stop" else "Drive",
+                    color = if (isTracking) CoralSoft else TextPrimary.copy(alpha = 0.9f),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 10.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .then(
+                if (selected) {
+                    Modifier.background(PulseDockActiveBrush)
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) TextPrimary else TextSecondary,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = if (selected) TextPrimary else TextSecondary,
+            fontSize = 13.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SelectionActionBar(
+    selectedCount: Int,
+    onCancel: () -> Unit,
+    onClub: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(IndigoSurfaceElevated.copy(alpha = 0.96f))
+            .border(1.dp, OrchidSoft.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$selectedCount selected",
+            color = TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onCancel) {
+                Text("Cancel", color = TextSecondary, fontSize = 13.sp)
+            }
+            Button(
+                enabled = selectedCount > 0,
+                onClick = onClub,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = OrchidSoft,
+                    contentColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text("Club into Journey", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -452,187 +1572,92 @@ private fun ActiveJourneyBanner(
     journey: Journey,
     onFinish: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurfaceElevated),
-        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.6f)),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.Luggage, contentDescription = null, tint = EmeraldAccent)
-                Column {
-                    Text(
-                        text = "Active Road Trip: ${journey.name}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = EmeraldAccent
-                    )
-                    Text(
-                        text = "Auto-clubbing all new drives",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-            OutlinedButton(
-                onClick = onFinish,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text("Finish", fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun JourneyGroupCard(
-    summary: JourneySummary,
-    onClick: () -> Unit
-) {
-    val badgeColor = scoreColorFor(summary.combinedSafetyScore)
-    val dateFmt = SimpleDateFormat("MMM d", Locale.getDefault())
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
-        shape = RoundedCornerShape(18.dp),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = badgeColor.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.size(52.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = summary.combinedSafetyScore.toString(),
-                        color = badgeColor,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Luggage,
-                        contentDescription = null,
-                        tint = CyanAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = summary.journey.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = "${summary.legs.size} legs • ${dateFmt.format(Date(summary.earliestStartMillis))} – ${dateFmt.format(Date(summary.latestStartMillis))}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CyanAccent
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.1f km  •  %d min  •  Avg %.0f km/h",
-                        summary.totalDistanceKm,
-                        summary.totalDurationMinutes,
-                        summary.avgSpeedKmh
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "Open journey summary",
-                tint = TextSecondary
-            )
-        }
-    }
-}
-
-@Composable
-private fun DashboardHeader(
-    monthTitle: String,
-    totalTrips: Int,
-    isTracking: Boolean,
-    onToggleLiveTracking: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
+            .clip(RoundedCornerShape(14.dp))
+            .background(IndigoSurface)
+            .border(1.dp, OrchidSoft.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "DRIVEPULSE",
-                color = CyanAccent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
-            )
-            Text(text = monthTitle, style = MaterialTheme.typography.headlineMedium)
-            Text(
-                text = "$totalTrips total trips logged offline",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            FilledTonalButton(
-                onClick = onToggleLiveTracking,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = if (isTracking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+            Icon(Icons.Rounded.Luggage, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(19.dp))
+            Column {
+                Text(
+                    text = "Active Road Trip: ${journey.name}",
+                    color = TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = if (isTracking) "Stop" else "Drive")
-            }
-
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Settings & Export",
-                    tint = TextSecondary
+                Text(
+                    text = "Auto-clubbing all new drives",
+                    color = TextMuted,
+                    fontSize = 11.5.sp
                 )
             }
         }
+        Text(
+            text = "Finish",
+            color = LavenderAccent,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp))
+                .clickable(onClick = onFinish)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun LiveTrackingBanner(live: LiveTelemetryState) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(IndigoSurface)
+            .border(1.dp, OrchidSoft.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = when {
+                    live.awaitingAndroidAuto -> "Waiting for Android Auto..."
+                    live.isAndroidAutoConnected -> "Live Trip (Android Auto • GPS)"
+                    else -> "Live Trip Recording (GPS)"
+                },
+                color = LavenderAccent,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "%.1f km  ·  %.0f km/h  ·  %d harsh",
+                    live.distanceKm,
+                    live.currentSpeedKmh,
+                    live.harshBrakes + live.rapidAccelerations
+                ),
+                style = TabularStyle.copy(color = TextSecondary, fontSize = 12.5.sp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(if (live.awaitingAndroidAuto) AmberWarning else OrchidSoft)
+        )
     }
 }
 
@@ -642,39 +1667,38 @@ private fun PermissionWarningBanner(
     onOpenLocationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.5f)),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(IndigoSurface)
+            .border(1.dp, AmberWarning.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Text(
+            text = "Background auto-drive permissions needed",
+            color = AmberWarning,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Background auto-drive permissions needed",
-                style = MaterialTheme.typography.labelMedium,
-                color = AmberWarning
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (!readiness.hasBackgroundLocation) {
-                    ReadinessFixChip(
-                        label = "Allow All-Time Location",
-                        onClick = onOpenLocationSettings,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (!readiness.isBatteryUnrestricted) {
-                    ReadinessFixChip(
-                        label = "Unrestricted Battery",
-                        onClick = onOpenBatterySettings,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            if (!readiness.hasBackgroundLocation) {
+                ReadinessFixChip(
+                    label = "All-Time Location",
+                    onClick = onOpenLocationSettings,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (!readiness.isBatteryUnrestricted) {
+                ReadinessFixChip(
+                    label = "Unrestricted Battery",
+                    onClick = onOpenBatterySettings,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -687,63 +1711,18 @@ private fun ReadinessFixChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = AmberWarning.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f)),
+        color = AmberWarning.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.35f)),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(16.dp))
-            Text(text = label, color = AmberWarning, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun LongestTripCard(
-    trip: DriveSession,
-    rangeShortLabel: String,
-    onClick: () -> Unit
-) {
-    val label = trip.tripName.ifBlank {
-        SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(trip.startTimeMillis))
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(22.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Longest Trip ($rangeShortLabel)", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
-                Text(text = label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = String.format(Locale.US, "%.1f km", trip.distanceKm),
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    fontSize = 15.sp
-                )
-                Text(text = "${trip.durationMinutes} min • Score ${trip.safetyScore}", style = MaterialTheme.typography.labelMedium)
-            }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(15.dp))
+            Text(text = label, color = AmberWarning, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -759,7 +1738,10 @@ private fun SettingsBottomSheet(
     onOpenLocationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onExportCsv: () -> Unit,
-    onImportCsv: () -> Unit
+    onShareCsv: () -> Unit,
+    onImportCsv: () -> Unit,
+    onExportJsonBackup: () -> Unit,
+    onRestoreJsonBackup: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -768,43 +1750,105 @@ private fun SettingsBottomSheet(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(text = "DrivePulse Settings", style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = "DrivePulse Settings",
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        // Data Safety & Export section
+        Text(
+            text = "DATA & BACKUP",
+            color = LavenderAccent,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.4.sp
+        )
+
+        Button(
+            onClick = onExportCsv,
+            enabled = tripCount > 0,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = OrchidSoft,
+                contentColor = TextPrimary
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Export CSV to Files", fontWeight = FontWeight.SemiBold)
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Button(
-                onClick = onExportCsv,
+            OutlinedButton(
+                onClick = onShareCsv,
                 enabled = tripCount > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent, contentColor = ObsidianBg),
+                border = BorderStroke(1.dp, HairlineBorder),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Share, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Export CSV", fontWeight = FontWeight.SemiBold)
+                Text("Share CSV", color = TextPrimary, fontSize = 12.5.sp)
             }
             OutlinedButton(
                 onClick = onImportCsv,
+                border = BorderStroke(1.dp, HairlineBorder),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Upload, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Import CSV")
+                Text("Import CSV", color = TextPrimary, fontSize = 12.5.sp)
             }
         }
 
-        HorizontalDivider(color = SlateBorder)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onExportJsonBackup,
+                border = BorderStroke(1.dp, OrchidSoft.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Full Backup (.json)", color = TextPrimary, fontSize = 11.5.sp, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onRestoreJsonBackup,
+                border = BorderStroke(1.dp, OrchidSoft.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Upload, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Restore (.json)", color = TextPrimary, fontSize = 11.5.sp, maxLines = 1)
+            }
+        }
 
-        Text(text = "Background Readiness", style = MaterialTheme.typography.titleMedium)
+        HorizontalDivider(color = HairlineBorder)
+
+        Text(
+            text = "BACKGROUND READINESS",
+            color = LavenderAccent,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.4.sp
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                color = if (readiness.hasBackgroundLocation) EmeraldAccent.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.14f),
+                color = if (readiness.hasBackgroundLocation) OrchidSoft.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -812,14 +1856,14 @@ private fun SettingsBottomSheet(
             ) {
                 Text(
                     text = if (readiness.hasBackgroundLocation) "All-Time Location ✓" else "Fix Location",
-                    color = if (readiness.hasBackgroundLocation) EmeraldAccent else AmberWarning,
+                    color = if (readiness.hasBackgroundLocation) LavenderAccent else AmberWarning,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(10.dp)
                 )
             }
             Surface(
-                color = if (readiness.isBatteryUnrestricted) EmeraldAccent.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.14f),
+                color = if (readiness.isBatteryUnrestricted) OrchidSoft.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -827,7 +1871,7 @@ private fun SettingsBottomSheet(
             ) {
                 Text(
                     text = if (readiness.isBatteryUnrestricted) "Battery Unrestricted ✓" else "Fix Battery",
-                    color = if (readiness.isBatteryUnrestricted) EmeraldAccent else AmberWarning,
+                    color = if (readiness.isBatteryUnrestricted) LavenderAccent else AmberWarning,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(10.dp)
@@ -835,27 +1879,44 @@ private fun SettingsBottomSheet(
             }
         }
 
-        HorizontalDivider(color = SlateBorder)
+        HorizontalDivider(color = HairlineBorder)
 
-        Text(text = "Auto-Drive Car Trigger", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "AUTO-DRIVE CAR TRIGGER",
+            color = LavenderAccent,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.4.sp
+        )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(SlateSurfaceElevated)
+                .background(IndigoSurfaceElevated)
+                .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Require Android Auto", style = MaterialTheme.typography.titleMedium)
+                Text(text = "Require Android Auto", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     text = "Works with both wired USB and wireless Android Auto",
-                    style = MaterialTheme.typography.labelMedium
+                    color = TextMuted,
+                    fontSize = 11.5.sp
                 )
             }
-            Switch(checked = carConfig.requireAndroidAuto, onCheckedChange = onToggleRequireAndroidAuto)
+            Switch(
+                checked = carConfig.requireAndroidAuto,
+                onCheckedChange = onToggleRequireAndroidAuto,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = TextPrimary,
+                    checkedTrackColor = OrchidSoft,
+                    uncheckedTrackColor = IndigoSurface,
+                    uncheckedBorderColor = HairlineBorder
+                )
+            )
         }
 
         BluetoothDeviceRow(
@@ -868,7 +1929,8 @@ private fun SettingsBottomSheet(
         if (devices.isEmpty()) {
             Text(
                 text = "No paired Bluetooth devices found (check Bluetooth & Nearby Devices permission).",
-                style = MaterialTheme.typography.bodyMedium
+                color = TextMuted,
+                fontSize = 12.5.sp
             )
         } else {
             devices.forEach { device ->
@@ -886,47 +1948,6 @@ private fun SettingsBottomSheet(
 }
 
 @Composable
-private fun SummaryRangeSelector(
-    selected: SummaryRange,
-    onSelect: (SummaryRange) -> Unit
-) {
-    Surface(
-        color = SlateSurface,
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            SummaryRange.entries.forEach { range ->
-                val isSelected = range == selected
-                Surface(
-                    color = if (isSelected) EmeraldAccent else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelect(range) }
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
-                        Text(
-                            text = range.shortLabel,
-                            color = if (isSelected) ObsidianBg else TextSecondary,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun BluetoothDeviceRow(
     title: String,
     subtitle: String,
@@ -938,315 +1959,59 @@ private fun BluetoothDeviceRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .background(if (selected) EmeraldAccent.copy(alpha = 0.12f) else Color.Transparent)
+            .background(if (selected) OrchidSoft.copy(alpha = 0.12f) else Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
-            Text(text = subtitle, style = MaterialTheme.typography.labelMedium)
+            Text(text = title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(text = subtitle, color = TextMuted, fontSize = 11.5.sp)
         }
         Icon(
             imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (selected) EmeraldAccent else TextSecondary
+            tint = if (selected) LavenderAccent else TextMuted
         )
     }
 }
 
 @Composable
-private fun LiveTrackingBanner(live: LiveTelemetryState) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurfaceElevated),
-        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f)),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = when {
-                        live.awaitingAndroidAuto -> "Waiting for Android Auto..."
-                        live.isAndroidAutoConnected -> "Live Trip (Android Auto • GPS)"
-                        else -> "Live Trip Recording (GPS)"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CyanAccent
-                )
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.1f km  •  %.0f km/h  •  %d harsh",
-                        live.distanceKm,
-                        live.currentSpeedKmh,
-                        live.harshBrakes + live.rapidAccelerations
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(if (live.awaitingAndroidAuto) AmberWarning else EmeraldAccent)
-            )
+private fun midnightTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
+    focusedBorderColor = OrchidSoft,
+    unfocusedBorderColor = HairlineBorder,
+    cursorColor = LavenderAccent
+)
+
+private fun buildGroupedLogbookRows(items: List<DriveFeedItem>): List<LogbookRow> {
+    if (items.isEmpty()) return emptyList()
+    val rows = mutableListOf<LogbookRow>()
+    var lastHeader: String? = null
+    val headerFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+
+    val todayCal = Calendar.getInstance()
+    val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val itemCal = Calendar.getInstance()
+
+    for (item in items) {
+        itemCal.timeInMillis = item.sortTimeMillis
+        val headerLabel = when {
+            isSameDay(itemCal, todayCal) -> "TODAY"
+            isSameDay(itemCal, yesterdayCal) -> "YESTERDAY"
+            else -> headerFmt.format(Date(item.sortTimeMillis)).uppercase(Locale.getDefault())
         }
-    }
-}
-
-@Composable
-private fun HeroSafetyCard(
-    rangeLabel: String,
-    score: Int,
-    rating: SafetyRating,
-    tripCount: Int
-) {
-    val scoreColor = scoreColorFor(score)
-    val animatedSweep by animateFloatAsState(
-        targetValue = (score.coerceIn(0, 100) / 100f) * 360f,
-        animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
-        label = "SafetyScoreArc"
-    )
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(124.dp)) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
-                    drawArc(SlateBorder, 0f, 360f, false, style = stroke)
-                    drawArc(scoreColor, -90f, animatedSweep, false, style = stroke)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = score.toString(), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
-                    Text(text = "/ 100", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "$rangeLabel Safety Score", style = MaterialTheme.typography.labelMedium)
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(color = scoreColor.copy(alpha = 0.16f), shape = RoundedCornerShape(999.dp)) {
-                    Text(
-                        text = rating.label,
-                        color = scoreColor,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Based on $tripCount trips using GPS speed & focus telemetry.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+        val isNewGroup = headerLabel != lastHeader
+        if (isNewGroup) {
+            rows += LogbookRow.DateHeader(headerLabel)
+            lastHeader = headerLabel
         }
+        rows += LogbookRow.FeedEntry(item = item, showDividerAbove = !isNewGroup)
     }
+    return rows
 }
 
-@Composable
-private fun StatsRow(
-    distanceKm: Float,
-    hoursBehindWheel: Float,
-    avgSpeedKmh: Float
-) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        CompactMetricCard(Icons.Rounded.Route, "Distance", String.format(Locale.US, "%.1f km", distanceKm), CyanAccent, Modifier.weight(1f))
-        CompactMetricCard(Icons.Rounded.Schedule, "Behind Wheel", String.format(Locale.US, "%.1f hrs", hoursBehindWheel), EmeraldAccent, Modifier.weight(1f))
-        CompactMetricCard(Icons.Rounded.Speed, "Avg Speed", String.format(Locale.US, "%.0f km/h", avgSpeedKmh), AmberWarning, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun CompactMetricCard(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    tint: Color,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(text = label, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-@Composable
-private fun HabitBreakdownCard(
-    rangeLabel: String,
-    smoothBrakingRatio: Float,
-    harshBrakes: Int,
-    smoothAccelerationRatio: Float,
-    rapidAccelerations: Int,
-    focusRatio: Float,
-    distractions: Int
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateSurface),
-        border = BorderStroke(1.dp, SlateBorder),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(text = "Habit Breakdown ($rangeLabel)", style = MaterialTheme.typography.titleLarge)
-            HabitBarRow("Smooth Braking", "$harshBrakes harsh brakes", smoothBrakingRatio, EmeraldAccent)
-            HabitBarRow("Acceleration Smoothness", "$rapidAccelerations rapid accels", smoothAccelerationRatio, CyanAccent)
-            HabitBarRow("Screen Focus", "$distractions unlocks >15 km/h", focusRatio, AmberWarning)
-        }
-    }
-}
-
-@Composable
-private fun HabitBarRow(
-    title: String,
-    subtitle: String,
-    ratio: Float,
-    color: Color
-) {
-    val animatedProgress by animateFloatAsState(
-        targetValue = ratio.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 600),
-        label = title
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
-            Text(text = "${(ratio * 100).roundToInt()}%  •  $subtitle", style = MaterialTheme.typography.labelMedium)
-        }
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp)),
-            color = color,
-            trackColor = SlateSurfaceElevated
-        )
-    }
-}
-
-@Composable
-private fun RecentDriveCard(
-    trip: DriveSession,
-    selectionMode: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val badgeColor = scoreColorFor(trip.safetyScore)
-    val dateFormat = SimpleDateFormat("EEE, MMM d • h:mm a", Locale.getDefault())
-    val primaryTitle = trip.tripName.ifBlank { dateFormat.format(Date(trip.startTimeMillis)) }
-
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) EmeraldAccent.copy(alpha = 0.12f) else SlateSurface
-        ),
-        border = BorderStroke(1.dp, if (selected) EmeraldAccent else SlateBorder),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (selectionMode) {
-                Icon(
-                    imageVector = if (selected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                    contentDescription = null,
-                    tint = if (selected) EmeraldAccent else TextSecondary,
-                    modifier = Modifier.padding(end = 12.dp)
-                )
-            }
-
-            Surface(
-                color = badgeColor.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.size(52.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = trip.safetyScore.toString(),
-                        color = badgeColor,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = primaryTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (trip.tripName.isNotBlank()) {
-                    Text(
-                        text = dateFormat.format(Date(trip.startTimeMillis)),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.1f km  •  %d min  •  Top %.0f km/h",
-                        trip.distanceKm,
-                        trip.durationMinutes,
-                        trip.topSpeedKmh
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            if (!selectionMode) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "View trip details",
-                    tint = TextSecondary
-                )
-            }
-        }
-    }
-}
-
-private fun scoreColorFor(score: Int): Color = when {
-    score >= 80 -> EmeraldAccent
-    score >= 60 -> AmberWarning
-    else -> CoralDanger
-}
+private fun isSameDay(a: Calendar, b: Calendar): Boolean =
+    a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+        a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)

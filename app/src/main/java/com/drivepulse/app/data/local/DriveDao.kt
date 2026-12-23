@@ -71,6 +71,18 @@ interface DriveDao {
     @Query("UPDATE drive_sessions SET journeyId = NULL WHERE journeyId = :journeyId")
     suspend fun clearJourneyFromTrips(journeyId: Long)
 
+    @Query("SELECT * FROM drive_sessions ORDER BY startTimeMillis DESC")
+    suspend fun getAllTripsOnce(): List<DriveSession>
+
+    @Query("SELECT * FROM drive_events ORDER BY timestampMillis ASC")
+    suspend fun getAllEventsOnce(): List<DriveEvent>
+
+    @Query("SELECT * FROM journeys ORDER BY createdAtMillis DESC")
+    suspend fun getAllJourneysOnce(): List<Journey>
+
+    @Query("UPDATE drive_sessions SET tripName = :tripName, note = :note WHERE id = :tripId")
+    suspend fun updateTripNameAndNote(tripId: Long, tripName: String, note: String)
+
     @Query("DELETE FROM journeys WHERE id = :journeyId")
     suspend fun deleteJourneyById(journeyId: Long)
 }

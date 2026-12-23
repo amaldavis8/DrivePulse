@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 @Database(
     entities = [DriveSession::class, Journey::class, DriveEvent::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class DrivePulseDatabase : RoomDatabase() {
@@ -73,6 +73,12 @@ abstract class DrivePulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drive_sessions ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): DrivePulseDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -80,7 +86,7 @@ abstract class DrivePulseDatabase : RoomDatabase() {
                     DrivePulseDatabase::class.java,
                     "drivepulse_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(SeedCallback())
                     .build()
                 INSTANCE = instance

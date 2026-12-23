@@ -9,26 +9,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 private val DrivePulseDarkColors = darkColorScheme(
-    primary = EmeraldAccent,
-    onPrimary = ObsidianBg,
-    secondary = CyanAccent,
+    primary = OrchidSoft,
+    onPrimary = TextPrimary,
+    secondary = LavenderAccent,
     onSecondary = ObsidianBg,
-    tertiary = AmberWarning,
+    tertiary = DustyRosePlum,
     background = ObsidianBg,
     onBackground = TextPrimary,
-    surface = SlateSurface,
+    surface = IndigoSurface,
     onSurface = TextPrimary,
-    surfaceVariant = SlateSurfaceElevated,
+    surfaceVariant = IndigoSurfaceElevated,
     onSurfaceVariant = TextSecondary,
-    outline = SlateBorder,
-    error = CoralDanger
+    outline = HairlineBorder,
+    error = CoralSoft
 )
 
 private val DrivePulseTypography = Typography(
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
+        fontSize = 27.sp,
         lineHeight = 32.sp,
+        letterSpacing = (-0.3).sp,
         color = TextPrimary
     ),
     titleLarge = TextStyle(
@@ -45,15 +46,15 @@ private val DrivePulseTypography = Typography(
     ),
     bodyMedium = TextStyle(
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
         color = TextSecondary
     ),
     labelMedium = TextStyle(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = TextSecondary
+        color = TextMuted
     )
 )
 

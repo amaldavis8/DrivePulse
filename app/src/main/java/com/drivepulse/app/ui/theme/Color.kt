@@ -1,17 +1,47 @@
 package com.drivepulse.app.ui.theme
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBg = Color(0xFF0B0F17)
-val SlateSurface = Color(0xFF141B26)
-val SlateSurfaceElevated = Color(0xFF1C2536)
-val SlateBorder = Color(0xFF283548)
+// Midnight Indigo & Violet base surfaces
+val ObsidianBg = Color(0xFF070811)
+val IndigoSurface = Color(0xFF111222)
+val IndigoSurfaceElevated = Color(0xFF181A30)
+val HairlineBorder = Color(0xFF1F2138)
+val UnlitBarTrack = Color(0xFF1D1F33)
+val DrivePlumFill = Color(0xFF21142D)
 
-val EmeraldAccent = Color(0xFF10B981)
-val CyanAccent = Color(0xFF38BDF8)
-val AmberWarning = Color(0xFFF59E0B)
-val CoralDanger = Color(0xFFEF4444)
+// Signature calm, low-brightness gradient (NO bright orange)
+val VioletDeep = Color(0xFF5B21B6)
+val OrchidSoft = Color(0xFF8B5CF6)
+val DustyRosePlum = Color(0xFFB85D7A)
+val LavenderAccent = Color(0xFFA78BFA)
 
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFF94A3B8)
-val TextMuted = Color(0xFF64748B)
+// Subtle ambient hero glow stops
+val GlowVioletDark = Color(0xFF3B1D7A)
+val GlowVioletMid = Color(0xFF6D28D9)
+val GlowRoseMuted = Color(0xFF9D446E)
+
+// Warnings / low scores (< 80) / harsh brakes ONLY
+val AmberWarning = Color(0xFFD98A4E)
+val CoralSoft = Color(0xFFD95B72)
+
+// Typography
+val TextPrimary = Color(0xFFF4F4F8)
+val TextSecondary = Color(0xFF9496B0)
+val TextMuted = Color(0xFF686A85)
+
+val PulseSignatureStops = listOf(VioletDeep, OrchidSoft, DustyRosePlum)
+
+val PulseSignatureBrush = Brush.horizontalGradient(PulseSignatureStops)
+
+val PulseDockActiveBrush = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF4C2391).copy(alpha = 0.85f),
+        Color(0xFF8E4662).copy(alpha = 0.78f)
+    )
+)
+
+val PulseDriveRimBrush = Brush.sweepGradient(
+    listOf(OrchidSoft, DustyRosePlum, VioletDeep, OrchidSoft)
+)

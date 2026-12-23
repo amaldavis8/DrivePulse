@@ -1,6 +1,7 @@
 <resources>
     <style name="Theme.DrivePulse" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0B0F17</item>
-        <item name="android:navigationBarColor">#0B0F17</item>
+        <item name="android:statusBarColor">#070811</item>
+        <item name="android:navigationBarColor">#070811</item>
+        <item name="android:windowBackground">#070811</item>
     </style>
 </resources>
