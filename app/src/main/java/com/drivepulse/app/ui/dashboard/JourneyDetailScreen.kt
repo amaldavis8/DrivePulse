@@ -18,11 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,16 +111,20 @@ fun JourneyDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 PulseAmbientHeroBox(
                     score = summary.combinedSafetyScore,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                    centerXFraction = 0.5f,
+                    centerYFraction = 0.42f,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -173,100 +178,96 @@ fun JourneyDetailScreen(
             }
 
             item {
-                UnifiedTripComputerStrip(
-                    metrics = listOf(
-                        String.format(Locale.US, "%.1f km", summary.totalDistanceKm) to "Distance",
-                        formatMinutes(summary.totalDurationMinutes) to "Total Time",
-                        String.format(Locale.US, "%.0f km/h", summary.avgSpeedKmh) to "Avg",
-                        String.format(Locale.US, "%.0f km/h", summary.topSpeedKmh) to "Top"
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    UnifiedTripComputerStrip(
+                        metrics = listOf(
+                            String.format(Locale.US, "%.1f km", summary.totalDistanceKm) to "Distance",
+                            formatMinutes(summary.totalDurationMinutes) to "Total Time",
+                            String.format(Locale.US, "%.0f km/h", summary.avgSpeedKmh) to "Avg",
+                            String.format(Locale.US, "%.0f km/h", summary.topSpeedKmh) to "Top"
+                        )
                     )
-                )
+                }
             }
 
             item {
-                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Individual Legs (${summary.legs.size})",
-                    color = TextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            itemsIndexed(
-                items = summary.legs,
-                key = { _, leg -> leg.id }
-            ) { index, leg ->
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (index > 0) {
-                        HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenLeg(leg.id) }
-                            .padding(vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ScoreEdgeAccentBar(
-                            score = leg.safetyScore,
-                            modifier = Modifier.height(38.dp)
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    TonalSectionCard(verticalSpacing = 4.dp) {
+                        SectionMicroHeader(
+                            icon = Icons.Rounded.Luggage,
+                            title = "Individual Legs (${summary.legs.size})"
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier.width(40.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text(
-                                text = leg.safetyScore.toString(),
-                                style = TabularStyle.copy(
-                                    color = scoreAccentColor(leg.safetyScore),
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold
+                        Spacer(modifier = Modifier.height(2.dp))
+                        summary.legs.forEachIndexed { index, leg ->
+                            if (index > 0) {
+                                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenLeg(leg.id) }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ScoreEdgeAccentBar(
+                                    score = leg.safetyScore,
+                                    modifier = Modifier.height(38.dp)
                                 )
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = leg.tripName.ifBlank { legDateFmt.format(Date(leg.startTimeMillis)) },
-                                color = TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (leg.note.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = leg.note,
-                                    color = LavenderAccent.copy(alpha = 0.85f),
-                                    fontSize = 12.sp,
-                                    fontStyle = FontStyle.Italic,
+                                    text = leg.safetyScore.toString(),
+                                    style = TabularStyle.copy(
+                                        color = scoreAccentColor(leg.safetyScore),
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false,
+                                    modifier = Modifier.width(50.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = leg.tripName.ifBlank { legDateFmt.format(Date(leg.startTimeMillis)) },
+                                        color = TextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (leg.note.isNotBlank()) {
+                                        Text(
+                                            text = leg.note,
+                                            color = LavenderAccent.copy(alpha = 0.85f),
+                                            fontSize = 12.sp,
+                                            fontStyle = FontStyle.Italic,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "%.1f km  ·  %d min  ·  Top %.0f km/h",
+                                            leg.distanceKm,
+                                            leg.durationMinutes,
+                                            leg.topSpeedKmh
+                                        ),
+                                        style = TabularStyle.copy(color = TextSecondary, fontSize = 12.5.sp)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Open leg",
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            Text(
-                                text = String.format(
-                                    Locale.US,
-                                    "%.1f km  ·  %d min  ·  Top %.0f km/h",
-                                    leg.distanceKm,
-                                    leg.durationMinutes,
-                                    leg.topSpeedKmh
-                                ),
-                                style = TabularStyle.copy(color = TextSecondary, fontSize = 12.5.sp)
-                            )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Open leg",
-                            tint = TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }

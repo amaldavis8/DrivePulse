@@ -29,9 +29,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -195,17 +199,21 @@ fun TripDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Editorial Pulse Hero
+            // Editorial Pulse Hero — full width so the soft radial glow never clips at horizontal padding
             item {
                 PulseAmbientHeroBox(
                     score = trip.safetyScore,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                    centerXFraction = 0.5f,
+                    centerYFraction = 0.42f,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -260,130 +268,117 @@ fun TripDetailScreen(
 
             // Unified 4-metric Trip Computer strip
             item {
-                UnifiedTripComputerStrip(
-                    metrics = listOf(
-                        String.format(Locale.US, "%.1f km", trip.distanceKm) to "Distance",
-                        "${trip.durationMinutes} min" to "Duration",
-                        String.format(Locale.US, "%.0f km/h", trip.avgSpeedKmh) to "Avg",
-                        String.format(Locale.US, "%.0f km/h", trip.topSpeedKmh) to "Top"
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    UnifiedTripComputerStrip(
+                        metrics = listOf(
+                            String.format(Locale.US, "%.1f km", trip.distanceKm) to "Distance",
+                            "${trip.durationMinutes} min" to "Duration",
+                            String.format(Locale.US, "%.0f km/h", trip.avgSpeedKmh) to "Avg",
+                            String.format(Locale.US, "%.0f km/h", trip.topSpeedKmh) to "Top"
+                        )
                     )
-                )
+                }
             }
 
             // Slim Moving vs Traffic bar
             if (trip.movingSeconds > 0 || trip.stoppedSeconds > 0) {
                 item {
-                    TrafficSplitSection(
-                        movingSeconds = trip.movingSeconds,
-                        stoppedSeconds = trip.stoppedSeconds
-                    )
+                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        TrafficSplitSection(
+                            movingSeconds = trip.movingSeconds,
+                            stoppedSeconds = trip.stoppedSeconds
+                        )
+                    }
                 }
             }
 
             // Route Intelligence
             routeComparison?.let { comparison ->
                 item {
-                    HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                    Spacer(modifier = Modifier.height(18.dp))
-                    RouteIntelligenceSection(
-                        tripDurationMin = trip.durationMinutes,
-                        comparison = comparison
-                    )
-                }
-            }
-
-            // Driving Event Timeline
-            item {
-                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                Spacer(modifier = Modifier.height(18.dp))
-                EventTimelineSection(events = events)
-            }
-
-            // Score Breakdown
-            item {
-                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                Spacer(modifier = Modifier.height(18.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Score Breakdown",
-                        color = TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    BreakdownRow("Base Score", "Starting score", "+100", LavenderAccent)
-                    BreakdownRow(
-                        "Harsh Brakes",
-                        "${trip.harshBrakeCount} events (-5 / 10 km)",
-                        formatDeduction(breakdown.harshBrakeDeduction),
-                        if (trip.harshBrakeCount > 0) CoralSoft else TextMuted
-                    )
-                    BreakdownRow(
-                        "Rapid Accelerations",
-                        "${trip.rapidAccelerationCount} events (-3 / 10 km)",
-                        formatDeduction(breakdown.rapidAccelDeduction),
-                        if (trip.rapidAccelerationCount > 0) AmberWarning else TextMuted
-                    )
-                    BreakdownRow(
-                        "Screen Unlocks (>15 km/h)",
-                        "${trip.screenDistractionCount} events (-2 each)",
-                        formatDeduction(breakdown.distractionDeduction),
-                        if (trip.screenDistractionCount > 0) AmberWarning else TextMuted
-                    )
-
-                    HorizontalDivider(color = HairlineBorder)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Final Safety Score",
-                            color = TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "${trip.safetyScore} / 100",
-                            style = TabularStyle.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                color = scoreColor
-                            )
+                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        RouteIntelligenceSection(
+                            tripDurationMin = trip.durationMinutes,
+                            comparison = comparison
                         )
                     }
                 }
             }
 
-            // Coaching Insight
+            // Driving Event Timeline
             item {
-                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lightbulb,
-                        contentDescription = null,
-                        tint = LavenderAccent,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(19.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Driving Insight",
-                            color = TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    EventTimelineSection(events = events)
+                }
+            }
+
+            // Score Breakdown
+            item {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    TonalSectionCard(verticalSpacing = 12.dp) {
+                        SectionMicroHeader(
+                            icon = Icons.Rounded.Shield,
+                            title = "Score Breakdown"
+                        )
+
+                        BreakdownRow("Base Score", "Starting score", "+100", LavenderAccent)
+                        BreakdownRow(
+                            "Harsh Brakes",
+                            "${trip.harshBrakeCount} events (-5 / 10 km)",
+                            formatDeduction(breakdown.harshBrakeDeduction),
+                            if (trip.harshBrakeCount > 0) CoralSoft else TextMuted
+                        )
+                        BreakdownRow(
+                            "Rapid Accelerations",
+                            "${trip.rapidAccelerationCount} events (-3 / 10 km)",
+                            formatDeduction(breakdown.rapidAccelDeduction),
+                            if (trip.rapidAccelerationCount > 0) AmberWarning else TextMuted
+                        )
+                        BreakdownRow(
+                            "Screen Unlocks (>15 km/h)",
+                            "${trip.screenDistractionCount} events (-2 each)",
+                            formatDeduction(breakdown.distractionDeduction),
+                            if (trip.screenDistractionCount > 0) AmberWarning else TextMuted
+                        )
+
+                        HorizontalDivider(color = HairlineBorder)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Final Safety Score",
+                                color = TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${trip.safetyScore} / 100",
+                                style = TabularStyle.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = scoreColor
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Driving Insight
+            item {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    TonalSectionCard(verticalSpacing = 8.dp) {
+                        SectionMicroHeader(
+                            icon = Icons.Rounded.Lightbulb,
+                            title = "Driving Insight"
                         )
                         Text(
                             text = buildCoachingTip(trip),
                             color = TextSecondary,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp
                         )
                     }
                 }
@@ -466,7 +461,11 @@ private fun TrafficSplitSection(
     val movingLabel = formatCompactMinutes(movingSeconds)
     val trafficLabel = formatCompactMinutes(stoppedSeconds)
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    TonalSectionCard(verticalSpacing = 10.dp) {
+        SectionMicroHeader(
+            icon = Icons.Rounded.DirectionsCar,
+            title = "Moving vs. Traffic"
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -476,7 +475,7 @@ private fun TrafficSplitSection(
                 text = "$movingLabel moving",
                 style = TabularStyle.copy(
                     color = TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             )
@@ -523,19 +522,16 @@ private fun RouteIntelligenceSection(
         else -> TextSecondary
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "Route Intelligence",
-            color = TextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold
+    TonalSectionCard(verticalSpacing = 6.dp) {
+        SectionMicroHeader(
+            icon = Icons.Rounded.Route,
+            title = "Route Intelligence"
         )
         Text(
             text = "${comparison.tripCount} drives on this route",
             color = TextMuted,
             fontSize = 12.5.sp
         )
-        Spacer(modifier = Modifier.height(2.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -576,12 +572,10 @@ private fun EventTimelineSection(events: List<DriveEvent>) {
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val hasAnyLocation = events.any { it.latitude != null && it.longitude != null }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = "Driving Event Timeline",
-            color = TextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold
+    TonalSectionCard(verticalSpacing = 6.dp) {
+        SectionMicroHeader(
+            icon = Icons.Rounded.Timeline,
+            title = "Driving Event Timeline"
         )
         if (hasAnyLocation) {
             Text(
@@ -590,7 +584,6 @@ private fun EventTimelineSection(events: List<DriveEvent>) {
                 fontSize = 12.sp
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
 
         if (events.isEmpty()) {
             Text(
@@ -657,7 +650,7 @@ private fun EventTimelineSection(events: List<DriveEvent>) {
                                 Modifier
                             }
                         )
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

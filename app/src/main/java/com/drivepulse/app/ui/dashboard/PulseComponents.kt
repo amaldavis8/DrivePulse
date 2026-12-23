@@ -7,12 +7,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,12 +30,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,12 +45,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.drivepulse.app.domain.SafetyRating
 import com.drivepulse.app.ui.theme.AmberWarning
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.DustyRosePlum
 import com.drivepulse.app.ui.theme.GlowRoseMuted
-import com.drivepulse.app.ui.theme.GlowVioletDark
 import com.drivepulse.app.ui.theme.GlowVioletMid
 import com.drivepulse.app.ui.theme.HairlineBorder
 import com.drivepulse.app.ui.theme.IndigoSurface
@@ -55,7 +59,6 @@ import com.drivepulse.app.ui.theme.OrchidSoft
 import com.drivepulse.app.ui.theme.PulseSignatureBrush
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
-import com.drivepulse.app.ui.theme.TextSecondary
 import com.drivepulse.app.ui.theme.UnlitBarTrack
 import com.drivepulse.app.ui.theme.VioletDeep
 import kotlin.math.roundToInt
@@ -179,43 +182,125 @@ fun PulseSegmentedMeter(
     }
 }
 
+/**
+ * Unclipped full-width radial ambient glow behind the hero safety score.
+ * Drawn via Modifier.drawBehind with zIndex(-1f) so the gradient softly fades to
+ * Color.Transparent with zero hard circular or rectangular clipping edges.
+ */
 @Composable
 fun PulseAmbientHeroBox(
     score: Int,
     modifier: Modifier = Modifier,
+    centerXFraction: Float = 0.5f,
+    centerYFraction: Float = 0.44f,
     content: @Composable () -> Unit
 ) {
-    val accentGlow = when {
-        score >= 80 -> GlowRoseMuted.copy(alpha = 0.24f)
-        score >= 60 -> AmberWarning.copy(alpha = 0.18f)
-        else -> CoralSoft.copy(alpha = 0.20f)
+    val midColor = when {
+        score >= 80 -> GlowRoseMuted.copy(alpha = 0.12f)
+        score >= 60 -> AmberWarning.copy(alpha = 0.11f)
+        else -> CoralSoft.copy(alpha = 0.12f)
     }
+    val coreColor = GlowVioletMid.copy(alpha = 0.28f)
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        GlowVioletMid.copy(alpha = 0.26f),
-                        GlowVioletDark.copy(alpha = 0.16f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.36f, size.height * 0.34f),
-                    radius = size.width * 0.56f
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(-1f)
+            .drawBehind {
+                val glowRadius = size.width * 0.72f
+                val glowCenter = Offset(
+                    x = size.width * centerXFraction,
+                    y = size.height * centerYFraction
                 )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to coreColor,
+                        0.45f to midColor,
+                        1.0f to Color.Transparent,
+                        center = glowCenter,
+                        radius = glowRadius
+                    ),
+                    radius = glowRadius,
+                    center = glowCenter
+                )
+            }
+    ) {
+        content()
+    }
+}
+
+/**
+ * Borderless tonal section container (#111222 on #070811) with 18.dp corners and 16.dp padding
+ * for calm visual separation without harsh outlines.
+ */
+@Composable
+fun TonalSectionCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    verticalSpacing: Dp = 12.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        color = IndigoSurface,
+        shape = RoundedCornerShape(18.dp),
+        border = null,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
             )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentGlow,
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.68f, size.height * 0.38f),
-                    radius = size.width * 0.48f
-                )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            content = content
+        )
+    }
+}
+
+/** Consistent uppercase tracked section micro-header with subtle 14.dp lavender icon. */
+@Composable
+fun SectionMicroHeader(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = LavenderAccent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = title.uppercase(),
+                color = LavenderAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        content()
+        trailing?.invoke()
     }
 }
 
@@ -228,9 +313,8 @@ fun UnifiedTripComputerStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(IndigoSurface)
-            .border(1.dp, HairlineBorder, RoundedCornerShape(16.dp))
             .padding(vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

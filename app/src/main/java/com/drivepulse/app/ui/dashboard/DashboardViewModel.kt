@@ -80,6 +80,7 @@ sealed interface DriveFeedItem {
 data class DashboardUiState(
     val currentMonthTitle: String = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()),
     val selectedRange: SummaryRange = SummaryRange.DAYS_30,
+    val selectedTab: Int = 0,
     val totalTripsLogged: Int = 0,
     val periodTripCount: Int = 0,
     val overallSafetyScore: Int = 100,
@@ -114,6 +115,7 @@ class DashboardViewModel(
 ) : ViewModel() {
 
     private val selectedRangeState = MutableStateFlow(SummaryRange.DAYS_30)
+    private val selectedTabState = MutableStateFlow(0)
     private val selectedTripIdState = MutableStateFlow<Long?>(null)
     private val selectedJourneyIdState = MutableStateFlow<Long?>(null)
     private val carConfigState = MutableStateFlow(preferences.getPairedCarConfig())
@@ -125,11 +127,12 @@ class DashboardViewModel(
 
     private val selectionFlow = combine(
         selectedRangeState,
+        selectedTabState,
         selectedTripIdState,
         selectedJourneyIdState,
         selectedTripEventsFlow
-    ) { range, tripId, journeyId, events ->
-        SelectionBundle(range, tripId, journeyId, events)
+    ) { range, tab, tripId, journeyId, events ->
+        SelectionBundle(range, tab, tripId, journeyId, events)
     }
 
     private val statusFlow = combine(
@@ -155,6 +158,7 @@ class DashboardViewModel(
 
     private data class SelectionBundle(
         val range: SummaryRange,
+        val tab: Int,
         val tripId: Long?,
         val journeyId: Long?,
         val tripEvents: List<DriveEvent>
@@ -212,6 +216,7 @@ class DashboardViewModel(
         return DashboardUiState(
             currentMonthTitle = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()),
             selectedRange = selection.range,
+            selectedTab = selection.tab,
             totalTripsLogged = allTrips.size,
             periodTripCount = filteredTrips.size,
             overallSafetyScore = score,
@@ -297,6 +302,10 @@ class DashboardViewModel(
 
     fun selectSummaryRange(range: SummaryRange) {
         selectedRangeState.value = range
+    }
+
+    fun selectTab(index: Int) {
+        selectedTabState.value = index.coerceIn(0, 1)
     }
 
     fun openTripDetail(tripId: Long) {

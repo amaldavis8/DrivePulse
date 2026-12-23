@@ -41,6 +41,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -71,6 +74,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +90,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -143,6 +148,7 @@ fun DashboardScreen(
     uiState: DashboardUiState,
     pairedBluetoothDevices: List<BluetoothDeviceItem>,
     onSelectSummaryRange: (SummaryRange) -> Unit,
+    onSelectTab: (Int) -> Unit,
     onOpenTripDetail: (Long) -> Unit,
     onOpenJourneyDetail: (Long) -> Unit,
     onCreateJourneyFromTrips: (String, List<Long>) -> Unit,
@@ -160,8 +166,12 @@ fun DashboardScreen(
     onRestoreJsonBackup: () -> Unit,
     onToggleLiveTracking: () -> Unit
 ) {
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = uiState.selectedTab, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(pagerState.settledPage) {
+        onSelectTab(pagerState.settledPage)
+    }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -201,6 +211,7 @@ fun DashboardScreen(
                     onOpenLocationSettings = onOpenLocationSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
                     onSeeAllTrips = {
+                        onSelectTab(1)
                         coroutineScope.launch { pagerState.animateScrollToPage(1) }
                     }
                 )
@@ -234,18 +245,16 @@ fun DashboardScreen(
             }
         }
 
-        // Bottom overlay: Selection bar when clubbing trips, otherwise floating pill dock + Drive button
+        // Bottom overlay: subtle vertical scrim (#070811) behind floating dock / selection bar
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            ObsidianBg.copy(alpha = 0.86f),
-                            ObsidianBg.copy(alpha = 0.96f)
-                        )
+                        0.0f to Color.Transparent,
+                        0.38f to ObsidianBg.copy(alpha = 0.88f),
+                        1.0f to ObsidianBg
                     )
                 )
                 .navigationBarsPadding()
@@ -272,6 +281,7 @@ fun DashboardScreen(
                             isSelectionMode = false
                             selectedTripIds = emptySet()
                         }
+                        onSelectTab(targetPage)
                         coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
                     },
                     onDriveClick = { showDriveConfirmDialog = true }
@@ -473,60 +483,72 @@ private fun OverviewPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
             top = 14.dp,
-            bottom = 118.dp
+            bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            MinimalHeader(
-                title = uiState.currentMonthTitle,
-                showTrackingDot = isTracking,
-                onOpenSettings = onOpenSettings
-            )
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                MinimalHeader(
+                    title = uiState.currentMonthTitle,
+                    showTrackingDot = isTracking,
+                    onOpenSettings = onOpenSettings
+                )
+            }
         }
 
         if (isTracking) {
             item {
-                LiveTrackingBanner(live = uiState.liveTelemetry)
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    LiveTrackingBanner(live = uiState.liveTelemetry)
+                }
             }
         }
 
         uiState.activeJourney?.let { activeJourney ->
             item {
-                ActiveJourneyBanner(
-                    journey = activeJourney,
-                    onFinish = onFinishActiveJourney
-                )
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    ActiveJourneyBanner(
+                        journey = activeJourney,
+                        onFinish = onFinishActiveJourney
+                    )
+                }
             }
         }
 
         if (needsPermissionAttention) {
             item {
-                PermissionWarningBanner(
-                    readiness = uiState.readiness,
-                    onOpenLocationSettings = onOpenLocationSettings,
-                    onOpenBatterySettings = onOpenBatterySettings
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    PermissionWarningBanner(
+                        readiness = uiState.readiness,
+                        onOpenLocationSettings = onOpenLocationSettings,
+                        onOpenBatterySettings = onOpenBatterySettings
+                    )
+                }
+            }
+        }
+
+        item {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                SummaryRangeSelector(
+                    selected = uiState.selectedRange,
+                    onSelect = onSelectSummaryRange
                 )
             }
         }
 
         item {
-            SummaryRangeSelector(
-                selected = uiState.selectedRange,
-                onSelect = onSelectSummaryRange
-            )
-        }
-
-        item {
             PulseAmbientHeroBox(
                 score = uiState.overallSafetyScore,
-                modifier = Modifier.padding(vertical = 4.dp)
+                centerXFraction = 0.44f,
+                centerYFraction = 0.46f,
+                modifier = Modifier.padding(vertical = 8.dp)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -580,78 +602,80 @@ private fun OverviewPage(
         }
 
         item {
-            UnifiedTripComputerStrip(
-                metrics = listOf(
-                    String.format(Locale.US, "%.1f km", uiState.totalDistanceKm) to "Distance",
-                    String.format(Locale.US, "%.1f hrs", uiState.totalHoursBehindWheel) to "Behind Wheel",
-                    String.format(Locale.US, "%.0f km/h", uiState.averageSpeedKmh) to "Avg Speed"
-                )
-            )
-        }
-
-        uiState.longestTrip?.let { longest ->
-            item {
-                LongestTripSection(
-                    trip = longest,
-                    onClick = { onOpenTripDetail(longest.id) }
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                UnifiedTripComputerStrip(
+                    metrics = listOf(
+                        String.format(Locale.US, "%.1f km", uiState.totalDistanceKm) to "Distance",
+                        String.format(Locale.US, "%.1f hrs", uiState.totalHoursBehindWheel) to "Behind Wheel",
+                        String.format(Locale.US, "%.0f km/h", uiState.averageSpeedKmh) to "Avg Speed"
+                    )
                 )
             }
         }
 
+        uiState.longestTrip?.let { longest ->
+            item {
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    LongestTripSection(
+                        trip = longest,
+                        onClick = { onOpenTripDetail(longest.id) }
+                    )
+                }
+            }
+        }
+
         item {
-            HabitBreakdownSection(
-                smoothBrakingRatio = uiState.smoothBrakingRatio,
-                smoothAccelerationRatio = uiState.smoothAccelerationRatio,
-                focusRatio = uiState.focusRatio
-            )
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                HabitBreakdownSection(
+                    smoothBrakingRatio = uiState.smoothBrakingRatio,
+                    smoothAccelerationRatio = uiState.smoothAccelerationRatio,
+                    focusRatio = uiState.focusRatio
+                )
+            }
         }
 
         if (recentPreview.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Latest Drives",
-                            color = TextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "See all →",
-                            color = LavenderAccent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onSeeAllTrips)
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    recentPreview.forEachIndexed { idx, feedItem ->
-                        if (idx > 0) {
-                            HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
-                        }
-                        when (feedItem) {
-                            is DriveFeedItem.JourneyGroup -> {
-                                LogbookJourneyRow(
-                                    summary = feedItem.summary,
-                                    onClick = { onOpenJourneyDetail(feedItem.summary.journey.id) }
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    TonalSectionCard(verticalSpacing = 4.dp) {
+                        SectionMicroHeader(
+                            icon = Icons.Rounded.History,
+                            title = "Latest Drives",
+                            trailing = {
+                                Text(
+                                    text = "See all →",
+                                    color = LavenderAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onSeeAllTrips)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
-                            is DriveFeedItem.SingleTrip -> {
-                                LogbookTripRow(
-                                    trip = feedItem.trip,
-                                    selectionMode = false,
-                                    selected = false,
-                                    onClick = { onOpenTripDetail(feedItem.trip.id) }
-                                )
+                        )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        recentPreview.forEachIndexed { idx, feedItem ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                            }
+                            when (feedItem) {
+                                is DriveFeedItem.JourneyGroup -> {
+                                    LogbookJourneyRow(
+                                        summary = feedItem.summary,
+                                        onClick = { onOpenJourneyDetail(feedItem.summary.journey.id) }
+                                    )
+                                }
+                                is DriveFeedItem.SingleTrip -> {
+                                    LogbookTripRow(
+                                        trip = feedItem.trip,
+                                        selectionMode = false,
+                                        selected = false,
+                                        onClick = { onOpenTripDetail(feedItem.trip.id) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -694,7 +718,7 @@ private fun TripsLogbookPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 118.dp)
+        contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp)
     ) {
         item {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
@@ -719,59 +743,73 @@ private fun TripsLogbookPage(
         }
 
         item {
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                LogbookActionChip(
-                    icon = Icons.Rounded.Route,
-                    label = "Road Trip",
-                    active = false,
-                    onClick = onOpenStartJourneyDialog
-                )
-                LogbookActionChip(
-                    icon = Icons.Rounded.Layers,
-                    label = if (isSelectionMode) "Done" else "Club",
-                    active = isSelectionMode,
-                    onClick = onToggleSelectionMode
-                )
+                // Row 1: Action controls (Road Trip / Club)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LogbookActionChip(
+                        icon = Icons.Rounded.Route,
+                        label = "Road Trip",
+                        active = false,
+                        onClick = onOpenStartJourneyDialog
+                    )
+                    LogbookActionChip(
+                        icon = Icons.Rounded.Layers,
+                        label = if (isSelectionMode) "Done" else "Club",
+                        active = isSelectionMode,
+                        onClick = onToggleSelectionMode
+                    )
+                }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                LogbookFilter.entries.forEach { filter ->
-                    val isSelected = selectedFilter == filter
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .then(
-                                if (isSelected) {
-                                    Modifier.background(PulseSignatureBrush)
-                                } else {
-                                    Modifier
-                                        .background(IndigoSurface)
-                                        .border(1.dp, HairlineBorder, RoundedCornerShape(999.dp))
-                                }
+                // Row 2: Filter chips (All / Road Trips / < 90) — never clipped on the right edge
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LogbookFilter.entries.forEach { filter ->
+                        val isSelected = selectedFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.background(PulseSignatureBrush)
+                                    } else {
+                                        Modifier
+                                            .background(IndigoSurface)
+                                            .border(1.dp, HairlineBorder, RoundedCornerShape(999.dp))
+                                    }
+                                )
+                                .clickable { onSelectFilter(filter) }
+                                .padding(horizontal = 15.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = filter.label,
+                                color = if (isSelected) TextPrimary else TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            .clickable { onSelectFilter(filter) }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = filter.label,
-                            color = if (isSelected) TextPrimary else TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1
-                        )
+                        }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
         if (rows.isEmpty()) {
@@ -975,40 +1013,26 @@ private fun LongestTripSection(
         SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(trip.startTimeMillis))
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text(
-            text = "LONGEST TRIP",
-            color = LavenderAccent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.4.sp
+    TonalSectionCard(onClick = onClick, verticalSpacing = 6.dp) {
+        SectionMicroHeader(
+            icon = Icons.Rounded.EmojiEvents,
+            title = "Longest Trip",
+            trailing = {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Open longest trip",
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                color = TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "Open longest trip",
-                tint = TextMuted,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Text(
+            text = label,
+            color = TextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1035,12 +1059,10 @@ private fun HabitBreakdownSection(
     smoothAccelerationRatio: Float,
     focusRatio: Float
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(
-            text = "Habit Breakdown",
-            color = TextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
+    TonalSectionCard(verticalSpacing = 14.dp) {
+        SectionMicroHeader(
+            icon = Icons.Rounded.Insights,
+            title = "Habit Breakdown"
         )
         HabitRow(label = "Smooth Braking", ratio = smoothBrakingRatio)
         HabitRow(label = "Acceleration Smoothness", ratio = smoothAccelerationRatio)
@@ -1163,19 +1185,18 @@ private fun LogbookTripRow(
             Spacer(modifier = Modifier.width(12.dp))
         }
 
-        Box(
-            modifier = Modifier.width(42.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Text(
-                text = trip.safetyScore.toString(),
-                style = TabularStyle.copy(
-                    color = scoreColor,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            )
-        }
+        Text(
+            text = trip.safetyScore.toString(),
+            style = TabularStyle.copy(
+                color = scoreColor,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(50.dp)
+        )
 
         Spacer(modifier = Modifier.width(8.dp))
 
@@ -1281,19 +1302,18 @@ private fun LogbookJourneyRow(
         )
         Spacer(modifier = Modifier.width(12.dp))
 
-        Box(
-            modifier = Modifier.width(42.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Text(
-                text = summary.combinedSafetyScore.toString(),
-                style = TabularStyle.copy(
-                    color = scoreColor,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            )
-        }
+        Text(
+            text = summary.combinedSafetyScore.toString(),
+            style = TabularStyle.copy(
+                color = scoreColor,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(50.dp)
+        )
 
         Spacer(modifier = Modifier.width(8.dp))
 

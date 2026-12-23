@@ -193,6 +193,7 @@ class MainActivity : ComponentActivity() {
                             uiState = uiState,
                             pairedBluetoothDevices = pairedDevices,
                             onSelectSummaryRange = { viewModel.selectSummaryRange(it) },
+                            onSelectTab = { viewModel.selectTab(it) },
                             onOpenTripDetail = { viewModel.openTripDetail(it) },
                             onOpenJourneyDetail = { viewModel.openJourneyDetail(it) },
                             onCreateJourneyFromTrips = { name, ids ->
