@@ -41,4 +41,29 @@ class TripNameAndCsvTest {
         assertTrue(csv.contains("\"Ollur, West → Thrissur\""))
         assertTrue(csv.contains(",20,16,4,14.5,"))
     }
+
+    @Test
+    fun fallsBackToTimeOfDayWithoutTimestamp() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val cal = java.util.Calendar.getInstance(utc).apply {
+            set(2026, java.util.Calendar.DECEMBER, 23, 8, 15, 0)
+        }
+        assertEquals("Morning Drive", TripNameResolver.timeOfDayLabel(cal.timeInMillis, utc))
+
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 14)
+        assertEquals("Afternoon Drive", TripNameResolver.timeOfDayLabel(cal.timeInMillis, utc))
+
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 18)
+        assertEquals("Evening Drive", TripNameResolver.timeOfDayLabel(cal.timeInMillis, utc))
+        assertEquals("Evening Drive", TripNameResolver.displayTitle("Drive • 6:55 pm", cal.timeInMillis, utc))
+        assertEquals("Evening Drive", TripNameResolver.displayTitle("", cal.timeInMillis, utc))
+
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        assertEquals("Night Drive", TripNameResolver.timeOfDayLabel(cal.timeInMillis, utc))
+
+        assertEquals(
+            "Chitilappilly → Thrissur",
+            TripNameResolver.displayTitle("Chitilappilly → Thrissur", cal.timeInMillis, utc)
+        )
+    }
 }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
@@ -66,6 +67,7 @@ import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.domain.RouteComparison
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.ui.theme.AmberWarning
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.HairlineBorder
@@ -109,7 +111,7 @@ fun TripDetailScreen(
 
     val dateFormatter = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
     val timeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
-    val titleText = trip.tripName.ifBlank { dateFormatter.format(Date(trip.startTimeMillis)) }
+    val titleText = TripNameResolver.displayTitle(trip.tripName, trip.startTimeMillis)
     val subtitleText = "${dateFormatter.format(Date(trip.startTimeMillis))} • ${timeFormatter.format(Date(trip.startTimeMillis))}"
 
     Scaffold(
@@ -320,7 +322,7 @@ fun TripDetailScreen(
                             title = "Score Breakdown"
                         )
 
-                        BreakdownRow("Base Score", "Starting score", "+100", LavenderAccent)
+                        BreakdownRow("Base Score", "Starting score", "+100 pts", LavenderAccent)
                         BreakdownRow(
                             "Harsh Brakes",
                             "${trip.harshBrakeCount} events (-5 / 10 km)",
@@ -537,7 +539,7 @@ private fun RouteIntelligenceSection(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "$tripDurationMin min today vs ${comparison.avgDurationMinutes} min avg",
+                text = "$tripDurationMin min this trip vs ${comparison.avgDurationMinutes} min avg",
                 style = TabularStyle.copy(
                     color = TextPrimary,
                     fontSize = 14.sp,
@@ -586,12 +588,27 @@ private fun EventTimelineSection(events: List<DriveEvent>) {
         }
 
         if (events.isEmpty()) {
-            Text(
-                text = "Clean drive — no harsh braking, rapid acceleration, or screen-unlock events recorded.",
-                color = TextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircleOutline,
+                    contentDescription = null,
+                    tint = LavenderAccent,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(18.dp)
+                )
+                Text(
+                    text = "Clean drive — no harsh braking, rapid acceleration, or screen-unlock events recorded.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         } else {
             events.forEachIndexed { idx, ev ->
                 if (idx > 0) {
@@ -763,18 +780,54 @@ private fun BreakdownRow(
 }
 
 private fun formatDeduction(points: Float): String {
-    return if (points <= 0.05f) "0" else String.format(Locale.US, "-%.1f", points)
+    if (points <= 0.05f) return "0 pts"
+    val rounded = String.format(Locale.US, "%.1f", points).removeSuffix(".0")
+    return "-$rounded pts"
 }
 
-private fun buildCoachingTip(trip: DriveSession): String = when {
-    trip.safetyScore >= 92 ->
-        "Great smooth driving on this trip—steady pace, controlled braking, and strong road focus."
-    trip.screenDistractionCount > 0 ->
-        "Keeping your phone locked while above 15 km/h is the fastest way to boost your score and stay focused."
-    trip.harshBrakeCount >= trip.rapidAccelerationCount && trip.harshBrakeCount > 0 ->
-        "Leaving a little extra following distance lets you coast early and avoid sudden braking deductions."
-    trip.rapidAccelerationCount > 0 ->
-        "Easing onto the throttle from stops improves both your safety score and fuel efficiency."
-    else ->
-        "Solid drive overall. Keep maintaining smooth speed transitions for consistent 90+ scores."
+private fun buildCoachingTip(trip: DriveSession): String {
+    val distText = String.format(Locale.US, "%.1f km", trip.distanceKm)
+    val totalSecs = trip.movingSeconds + trip.stoppedSeconds
+    val stoppedPct = if (totalSecs > 0) {
+        ((trip.stoppedSeconds.toFloat() / totalSecs) * 100f).roundToInt()
+    } else {
+        null
+    }
+    val trafficClause = if (stoppedPct != null && stoppedPct > 0) {
+        ", with $stoppedPct% spent in traffic stops"
+    } else if (stoppedPct == 0) {
+        ", with smooth free-flowing movement throughout"
+    } else {
+        ""
+    }
+
+    val issues = mutableListOf<String>()
+    if (trip.harshBrakeCount > 0) {
+        issues += "${trip.harshBrakeCount} harsh ${if (trip.harshBrakeCount == 1) "brake" else "brakes"}"
+    }
+    if (trip.rapidAccelerationCount > 0) {
+        issues += "${trip.rapidAccelerationCount} rapid ${if (trip.rapidAccelerationCount == 1) "acceleration" else "accelerations"}"
+    }
+    if (trip.screenDistractionCount > 0) {
+        issues += "${trip.screenDistractionCount} screen ${if (trip.screenDistractionCount == 1) "unlock" else "unlocks"} above 15 km/h"
+    }
+
+    if (issues.isEmpty()) {
+        return "Zero harsh events across $distText$trafficClause."
+    }
+
+    val joinedIssues = when (issues.size) {
+        1 -> issues[0]
+        2 -> "${issues[0]} and ${issues[1]}"
+        else -> "${issues[0]}, ${issues[1]}, and ${issues[2]}"
+    }
+    val actionTip = when {
+        trip.screenDistractionCount > 0 ->
+            "Keeping the phone locked while moving protects both focus and your score."
+        trip.harshBrakeCount >= trip.rapidAccelerationCount ->
+            "Leaving slightly more following distance helps you coast early and brake more gently."
+        else ->
+            "Easing smoothly onto the throttle from stops helps steady your pace."
+    }
+    return "Logged $joinedIssues over $distText$trafficClause. $actionTip"
 }

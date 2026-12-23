@@ -8,8 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
 
@@ -51,10 +49,37 @@ object TripNameResolver {
                 "Drive around $cleanEnd"
             cleanStart != null ->
                 "Drive around $cleanStart"
-            else -> {
-                val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTimeMillis))
-                "Drive • $timeStr"
-            }
+            else -> timeOfDayLabel(startTimeMillis)
+        }
+    }
+
+    private val LEGACY_TIMESTAMP_TITLE_REGEX =
+        Regex("""^Drive\s*[•·\-]\s*\d{1,2}:\d{2}\s*(?i:[ap]m)$""")
+
+    fun timeOfDayLabel(
+        startTimeMillis: Long,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault()
+    ): String {
+        val cal = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = startTimeMillis }
+        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        return when (hour) {
+            in 5..11 -> "Morning Drive"
+            in 12..16 -> "Afternoon Drive"
+            in 17..20 -> "Evening Drive"
+            else -> "Night Drive"
+        }
+    }
+
+    fun displayTitle(
+        rawTitle: String,
+        startTimeMillis: Long,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault()
+    ): String {
+        val trimmed = rawTitle.trim()
+        return if (trimmed.isEmpty() || LEGACY_TIMESTAMP_TITLE_REGEX.matches(trimmed)) {
+            timeOfDayLabel(startTimeMillis, timeZone)
+        } else {
+            trimmed
         }
     }
 

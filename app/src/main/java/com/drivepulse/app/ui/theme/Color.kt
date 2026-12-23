@@ -26,10 +26,15 @@ val GlowRoseMuted = Color(0xFF9D446E)
 val AmberWarning = Color(0xFFD98A4E)
 val CoralSoft = Color(0xFFD95B72)
 
-// Typography
+// Action buttons (distinct from neutral filter pills)
+val ActionButtonFill = Color(0xFF1E1638)
+val ActionButtonBorder = VioletDeep.copy(alpha = 0.6f)
+val ActionButtonContent = Color(0xFFC4B5FD)
+
+// Typography (brightened ~12–15% for daytime / in-car legibility)
 val TextPrimary = Color(0xFFF4F4F8)
-val TextSecondary = Color(0xFF9496B0)
-val TextMuted = Color(0xFF686A85)
+val TextSecondary = Color(0xFFA8ABC4)
+val TextMuted = Color(0xFF8588A6)
 
 val PulseSignatureStops = listOf(VioletDeep, OrchidSoft, DustyRosePlum)
 

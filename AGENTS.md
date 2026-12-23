@@ -2,7 +2,7 @@
 
 ## Overview
 - **App:** DrivePulse (`com.drivepulse.app`) — personal, 100% offline Android driving telematics & safety-scoring app.
-- **Current version:** v1.5.2 (`versionCode = 8`, `versionName = "1.5.2"`).
+- **Current version:** v1.5.3 (`versionCode = 9`, `versionName = "1.5.3"`).
 - **Developer workflow:** Phone-only (no laptop). Source files live directly at the repository root (no `.zip` archives). Code changes are pushed to `main` on GitHub, where `.github/workflows/build-apk.yml` runs unit tests, compiles the debug APK (explicitly binding `signingConfigs.debug` to `DRIVEPULSE_KEYSTORE_PATH` from the `DRIVEPULSE_KEYSTORE_BASE64` secret and verifying the APK SHA-256 via `apksigner` before publishing), and publishes `DrivePulse-v<VERSION>.apk` directly to GitHub Releases.
 
 ## Tech Stack

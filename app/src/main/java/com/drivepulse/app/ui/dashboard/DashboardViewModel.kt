@@ -35,12 +35,13 @@ import kotlin.math.roundToInt
 enum class SummaryRange(
     val shortLabel: String,
     val titleLabel: String,
+    val subtitleLabel: String,
     val days: Long?
 ) {
-    DAYS_30("30D", "30-Day", 30L),
-    MONTHS_6("6M", "6-Month", 180L),
-    YEAR_1("1Y", "1-Year", 365L),
-    ALL_TIME("All", "All-Time", null)
+    DAYS_30("30D", "30-Day", "Last 30 days", 30L),
+    MONTHS_6("6M", "6-Month", "Last 6 months", 180L),
+    YEAR_1("1Y", "1-Year", "Last 1 year", 365L),
+    ALL_TIME("All", "All-Time", "All time", null)
 }
 
 data class BluetoothDeviceItem(

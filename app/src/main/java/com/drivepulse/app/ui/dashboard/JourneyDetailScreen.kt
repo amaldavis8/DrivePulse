@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.ui.theme.AmberWarning
 import com.drivepulse.app.ui.theme.HairlineBorder
 import com.drivepulse.app.ui.theme.LavenderAccent
@@ -61,7 +62,6 @@ fun JourneyDetailScreen(
 
     val rating = SafetyScoreCalculator.ratingFor(summary.combinedSafetyScore)
     val rangeDateFmt = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
-    val legDateFmt = remember { SimpleDateFormat("EEE, MMM d • h:mm a", Locale.getDefault()) }
 
     Scaffold(
         containerColor = ObsidianBg,
@@ -232,7 +232,7 @@ fun JourneyDetailScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = leg.tripName.ifBlank { legDateFmt.format(Date(leg.startTimeMillis)) },
+                                        text = TripNameResolver.displayTitle(leg.tripName, leg.startTimeMillis),
                                         color = TextPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,

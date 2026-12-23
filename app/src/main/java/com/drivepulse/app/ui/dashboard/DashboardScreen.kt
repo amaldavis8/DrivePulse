@@ -15,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,13 +37,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
@@ -49,7 +52,6 @@ import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
@@ -97,7 +99,11 @@ import androidx.compose.ui.unit.sp
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
 import com.drivepulse.app.data.local.PairedCarConfig
+import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.service.LiveTelemetryState
+import com.drivepulse.app.ui.theme.ActionButtonBorder
+import com.drivepulse.app.ui.theme.ActionButtonContent
+import com.drivepulse.app.ui.theme.ActionButtonFill
 import com.drivepulse.app.ui.theme.AmberWarning
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.DrivePlumFill
@@ -125,12 +131,16 @@ import kotlin.math.roundToInt
 private enum class LogbookFilter(val label: String) {
     ALL("All"),
     ROAD_TRIPS("Road Trips"),
-    BELOW_90("< 90")
+    BELOW_90("Score < 90")
 }
 
 private sealed interface LogbookRow {
     val key: String
-    data class DateHeader(val label: String) : LogbookRow {
+    data class DateHeader(
+        val label: String,
+        val driveCount: Int,
+        val totalDistanceKm: Float
+    ) : LogbookRow {
         override val key: String get() = "header_$label"
     }
     data class FeedEntry(val item: DriveFeedItem, val showDividerAbove: Boolean) : LogbookRow {
@@ -489,9 +499,11 @@ private fun OverviewPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
+            val tripWord = if (uiState.periodTripCount == 1) "trip" else "trips"
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 MinimalHeader(
                     title = uiState.currentMonthTitle,
+                    subtitle = "${uiState.selectedRange.subtitleLabel} · ${uiState.periodTripCount} $tripWord",
                     showTrackingDot = isTracking,
                     onOpenSettings = onOpenSettings
                 )
@@ -628,8 +640,11 @@ private fun OverviewPage(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 HabitBreakdownSection(
                     smoothBrakingRatio = uiState.smoothBrakingRatio,
+                    harshBrakes = uiState.totalHarshBrakes,
                     smoothAccelerationRatio = uiState.smoothAccelerationRatio,
-                    focusRatio = uiState.focusRatio
+                    rapidAccelerations = uiState.totalRapidAccelerations,
+                    focusRatio = uiState.focusRatio,
+                    distractions = uiState.totalDistractions
                 )
             }
         }
@@ -715,6 +730,7 @@ private fun TripsLogbookPage(
     }
 
     val rows = remember(allFeedItems) { buildGroupedLogbookRows(allFeedItems) }
+    val hasActiveJourney = uiState.activeJourney != null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -724,6 +740,7 @@ private fun TripsLogbookPage(
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 MinimalHeader(
                     title = "Trip Logbook",
+                    subtitle = null,
                     showTrackingDot = isTracking,
                     onOpenSettings = onOpenSettings
                 )
@@ -748,29 +765,31 @@ private fun TripsLogbookPage(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Row 1: Action controls (Road Trip / Club)
+                // Row 1: Tinted rounded-rect action buttons (distinct from neutral capsule filter pills)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LogbookActionChip(
-                        icon = Icons.Rounded.Route,
-                        label = "Road Trip",
-                        active = false,
-                        onClick = onOpenStartJourneyDialog
+                        icon = if (hasActiveJourney) Icons.Rounded.Flag else Icons.Rounded.Add,
+                        label = if (hasActiveJourney) "End Road Trip" else "Road Trip",
+                        active = hasActiveJourney,
+                        onClick = {
+                            if (hasActiveJourney) onFinishActiveJourney() else onOpenStartJourneyDialog()
+                        }
                     )
                     LogbookActionChip(
                         icon = Icons.Rounded.Layers,
-                        label = if (isSelectionMode) "Done" else "Club",
+                        label = if (isSelectionMode) "Done" else "Group Trips",
                         active = isSelectionMode,
                         onClick = onToggleSelectionMode
                     )
                 }
 
-                // Row 2: Filter chips (All / Road Trips / < 90) — never clipped on the right edge
+                // Row 2: Slim capsule filter pills (All / Road Trips / Score < 90)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -783,14 +802,14 @@ private fun TripsLogbookPage(
                         val isSelected = selectedFilter == filter
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(50))
                                 .then(
                                     if (isSelected) {
                                         Modifier.background(PulseSignatureBrush)
                                     } else {
                                         Modifier
                                             .background(IndigoSurface)
-                                            .border(1.dp, HairlineBorder, RoundedCornerShape(999.dp))
+                                            .border(1.dp, HairlineBorder, RoundedCornerShape(50))
                                     }
                                 )
                                 .clickable { onSelectFilter(filter) }
@@ -833,7 +852,7 @@ private fun TripsLogbookPage(
                     )
                     Text(
                         text = when (selectedFilter) {
-                            LogbookFilter.ROAD_TRIPS -> "Tap Road Trip or Club above to group multi-leg journeys."
+                            LogbookFilter.ROAD_TRIPS -> "Tap + Road Trip or Group Trips above to group multi-leg journeys."
                             LogbookFilter.BELOW_90 -> "Clean driving across your logged trips."
                             LogbookFilter.ALL -> "Connect Android Auto or tap Drive to start tracking."
                         },
@@ -849,19 +868,40 @@ private fun TripsLogbookPage(
             ) { _, row ->
                 when (row) {
                     is LogbookRow.DateHeader -> {
+                        val driveWord = if (row.driveCount == 1) "drive" else "drives"
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp)
                                 .padding(top = 18.dp, bottom = 4.dp)
                         ) {
-                            Text(
-                                text = row.label,
-                                color = TextMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = row.label,
+                                    color = TextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.2.sp
+                                )
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "%d %s · %.1f km",
+                                        row.driveCount,
+                                        driveWord,
+                                        row.totalDistanceKm
+                                    ),
+                                    style = TabularStyle.copy(
+                                        color = TextMuted,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                )
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
                         }
@@ -909,6 +949,7 @@ private fun TripsLogbookPage(
 @Composable
 private fun MinimalHeader(
     title: String,
+    subtitle: String?,
     showTrackingDot: Boolean,
     onOpenSettings: () -> Unit
 ) {
@@ -948,6 +989,19 @@ private fun MinimalHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = TabularStyle.copy(
+                        color = TextMuted,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         IconButton(onClick = onOpenSettings) {
@@ -1009,9 +1063,7 @@ private fun LongestTripSection(
     trip: DriveSession,
     onClick: () -> Unit
 ) {
-    val label = trip.tripName.ifBlank {
-        SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(trip.startTimeMillis))
-    }
+    val label = TripNameResolver.displayTitle(trip.tripName, trip.startTimeMillis)
 
     TonalSectionCard(onClick = onClick, verticalSpacing = 6.dp) {
         SectionMicroHeader(
@@ -1056,23 +1108,40 @@ private fun LongestTripSection(
 @Composable
 private fun HabitBreakdownSection(
     smoothBrakingRatio: Float,
+    harshBrakes: Int,
     smoothAccelerationRatio: Float,
-    focusRatio: Float
+    rapidAccelerations: Int,
+    focusRatio: Float,
+    distractions: Int
 ) {
+    val unlockLabel = if (distractions == 1) "1 unlock" else "$distractions unlocks"
     TonalSectionCard(verticalSpacing = 14.dp) {
         SectionMicroHeader(
             icon = Icons.Rounded.Insights,
             title = "Habit Breakdown"
         )
-        HabitRow(label = "Smooth Braking", ratio = smoothBrakingRatio)
-        HabitRow(label = "Acceleration Smoothness", ratio = smoothAccelerationRatio)
-        HabitRow(label = "Screen Focus", ratio = focusRatio)
+        HabitRow(
+            label = "Smooth Braking",
+            eventCountLabel = "$harshBrakes harsh",
+            ratio = smoothBrakingRatio
+        )
+        HabitRow(
+            label = "Acceleration Smoothness",
+            eventCountLabel = "$rapidAccelerations rapid",
+            ratio = smoothAccelerationRatio
+        )
+        HabitRow(
+            label = "Screen Focus",
+            eventCountLabel = unlockLabel,
+            ratio = focusRatio
+        )
     }
 }
 
 @Composable
 private fun HabitRow(
     label: String,
+    eventCountLabel: String,
     ratio: Float
 ) {
     val pct = (ratio.coerceIn(0f, 1f) * 100f).roundToInt()
@@ -1086,16 +1155,32 @@ private fun HabitRow(
                 text = label,
                 color = TextSecondary,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Normal
+                fontWeight = FontWeight.Normal,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = "$pct%",
-                style = TabularStyle.copy(
-                    color = TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "$eventCountLabel ·",
+                    style = TabularStyle.copy(
+                        color = TextMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Normal
+                    )
                 )
-            )
+                Text(
+                    text = "$pct%",
+                    style = TabularStyle.copy(
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+            }
         }
         GradientProgressBar(ratio = ratio, height = 6.dp)
     }
@@ -1110,34 +1195,36 @@ private fun LogbookActionChip(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) OrchidSoft.copy(alpha = 0.22f) else IndigoSurface)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) VioletDeep.copy(alpha = 0.42f) else ActionButtonFill)
             .border(
                 width = 1.dp,
-                color = if (active) OrchidSoft else HairlineBorder,
-                shape = RoundedCornerShape(10.dp)
+                color = if (active) OrchidSoft else ActionButtonBorder,
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 13.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (active) LavenderAccent else TextSecondary,
-            modifier = Modifier.size(15.dp)
+            tint = ActionButtonContent,
+            modifier = Modifier.size(16.dp)
         )
         Text(
             text = label,
-            color = if (active) TextPrimary else TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
+            color = ActionButtonContent,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LogbookTripRow(
     trip: DriveSession,
@@ -1147,9 +1234,7 @@ private fun LogbookTripRow(
 ) {
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val timeLabel = timeFmt.format(Date(trip.startTimeMillis)).lowercase(Locale.getDefault())
-    val titleText = trip.tripName.ifBlank {
-        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(trip.startTimeMillis))
-    }
+    val titleText = TripNameResolver.displayTitle(trip.tripName, trip.startTimeMillis)
     val scoreColor = scoreAccentColor(trip.safetyScore)
     val trafficMinutes = trip.stoppedSeconds / 60
     val showBrakingHighlight = trip.safetyScore < 80 && trip.harshBrakeCount > 0
@@ -1202,7 +1287,7 @@ private fun LogbookTripRow(
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1231,7 +1316,7 @@ private fun LogbookTripRow(
             if (trip.note.isNotBlank()) {
                 Text(
                     text = trip.note,
-                    color = TextSecondary.copy(alpha = 0.85f),
+                    color = TextSecondary.copy(alpha = 0.90f),
                     fontSize = 12.sp,
                     fontStyle = FontStyle.Italic,
                     maxLines = 1,
@@ -1239,45 +1324,46 @@ private fun LogbookTripRow(
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                InlineStatIconText(
-                    icon = Icons.Rounded.Route,
-                    text = String.format(Locale.US, "%.1f km", trip.distanceKm)
-                )
-                Text("·", color = TextMuted, fontSize = 11.sp)
-                InlineStatIconText(
-                    icon = Icons.Rounded.Schedule,
-                    text = "${trip.durationMinutes}m"
-                )
+                MetricToken(String.format(Locale.US, "%.1f km", trip.distanceKm))
+                MetricDot()
+                MetricToken("${trip.durationMinutes}m")
                 if (showBrakingHighlight) {
-                    Text("·", color = TextMuted, fontSize = 11.sp)
+                    MetricDot()
                     InlineStatIconText(
                         icon = Icons.Rounded.WarningAmber,
                         text = "${trip.harshBrakeCount} harsh ${if (trip.harshBrakeCount == 1) "brake" else "brakes"}",
                         tint = AmberWarning,
                         textColor = AmberWarning
                     )
-                } else {
-                    if (trafficMinutes > 0) {
-                        Text("·", color = TextMuted, fontSize = 11.sp)
-                        InlineStatIconText(
-                            icon = Icons.Rounded.DirectionsCar,
-                            text = "${trafficMinutes}m traffic"
-                        )
-                    }
-                    Text("·", color = TextMuted, fontSize = 11.sp)
-                    InlineStatIconText(
-                        icon = Icons.Rounded.Speed,
-                        text = String.format(Locale.US, "Top %.0f", trip.topSpeedKmh)
-                    )
+                } else if (trafficMinutes > 0) {
+                    MetricDot()
+                    MetricToken("${trafficMinutes}m traffic")
                 }
+                MetricDot()
+                MetricToken(String.format(Locale.US, "Top %.0f km/h", trip.topSpeedKmh))
             }
         }
     }
+}
+
+@Composable
+private fun MetricToken(text: String, color: Color = TextSecondary) {
+    Text(
+        text = text,
+        style = TabularStyle.copy(color = color, fontSize = 12.sp),
+        maxLines = 1,
+        softWrap = false
+    )
+}
+
+@Composable
+private fun MetricDot() {
+    Text("·", color = TextMuted, fontSize = 12.sp)
 }
 
 @Composable
@@ -2008,13 +2094,13 @@ private fun midnightTextFieldColors() = OutlinedTextFieldDefaults.colors(
 private fun buildGroupedLogbookRows(items: List<DriveFeedItem>): List<LogbookRow> {
     if (items.isEmpty()) return emptyList()
     val rows = mutableListOf<LogbookRow>()
-    var lastHeader: String? = null
     val headerFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
 
     val todayCal = Calendar.getInstance()
     val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val itemCal = Calendar.getInstance()
 
+    val grouped = linkedMapOf<String, MutableList<DriveFeedItem>>()
     for (item in items) {
         itemCal.timeInMillis = item.sortTimeMillis
         val headerLabel = when {
@@ -2022,12 +2108,30 @@ private fun buildGroupedLogbookRows(items: List<DriveFeedItem>): List<LogbookRow
             isSameDay(itemCal, yesterdayCal) -> "YESTERDAY"
             else -> headerFmt.format(Date(item.sortTimeMillis)).uppercase(Locale.getDefault())
         }
-        val isNewGroup = headerLabel != lastHeader
-        if (isNewGroup) {
-            rows += LogbookRow.DateHeader(headerLabel)
-            lastHeader = headerLabel
+        grouped.getOrPut(headerLabel) { mutableListOf() }.add(item)
+    }
+
+    for ((headerLabel, dayItems) in grouped) {
+        val driveCount = dayItems.sumOf { entry ->
+            when (entry) {
+                is DriveFeedItem.SingleTrip -> 1
+                is DriveFeedItem.JourneyGroup -> entry.summary.legs.size
+            }
         }
-        rows += LogbookRow.FeedEntry(item = item, showDividerAbove = !isNewGroup)
+        val totalDistanceKm = dayItems.sumOf { entry ->
+            when (entry) {
+                is DriveFeedItem.SingleTrip -> entry.trip.distanceKm.toDouble()
+                is DriveFeedItem.JourneyGroup -> entry.summary.totalDistanceKm.toDouble()
+            }
+        }.toFloat()
+        rows += LogbookRow.DateHeader(
+            label = headerLabel,
+            driveCount = driveCount,
+            totalDistanceKm = totalDistanceKm
+        )
+        dayItems.forEachIndexed { idx, entry ->
+            rows += LogbookRow.FeedEntry(item = entry, showDividerAbove = idx > 0)
+        }
     }
     return rows
 }
