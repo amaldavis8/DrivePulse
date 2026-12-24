@@ -398,6 +398,23 @@ class DashboardViewModel(
         carConfigState.value = preferences.getPairedCarConfig()
     }
 
+    fun setAutoMergeShortStops(enabled: Boolean) {
+        preferences.setAutoMergeShortStops(enabled)
+        carConfigState.value = preferences.getPairedCarConfig()
+    }
+
+    fun mergeTrips(
+        tripIds: List<Long>,
+        resolveName: suspend (DriveSession, DriveSession) -> String,
+        onComplete: (DriveSession?) -> Unit = {}
+    ) {
+        if (tripIds.size < 2) return
+        viewModelScope.launch {
+            val merged = repository.mergeTripsByIds(tripIds, resolveName)
+            onComplete(merged)
+        }
+    }
+
     fun deleteTrip(session: DriveSession) {
         if (selectedTripIdState.value == session.id) {
             selectedTripIdState.value = null

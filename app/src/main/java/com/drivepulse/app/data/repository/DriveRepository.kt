@@ -106,6 +106,38 @@ class DriveRepository(private val driveDao: DriveDao) {
         return journeyId
     }
 
+    suspend fun getLatestTripOnce(): DriveSession? = driveDao.getLatestTripOnce()
+
+    suspend fun saveMergedTripWithNewEvents(
+        mergedSession: DriveSession,
+        newEvents: List<DriveEvent>
+    ) {
+        driveDao.updateTrip(mergedSession)
+        if (newEvents.isNotEmpty()) {
+            driveDao.insertEvents(newEvents.map { it.copy(id = 0L, sessionId = mergedSession.id) })
+        }
+    }
+
+    suspend fun mergeTripsByIds(
+        tripIds: List<Long>,
+        resolvedNameProvider: suspend (DriveSession, DriveSession) -> String
+    ): DriveSession? {
+        if (tripIds.size < 2) return null
+        val trips = driveDao.getTripsByIdsOnce(tripIds)
+        if (trips.size < 2) return null
+
+        val first = trips.first()
+        val last = trips.last()
+        val resolvedName = resolvedNameProvider(first, last)
+        val merged = com.drivepulse.app.domain.TripMerger.mergeChronological(trips, resolvedName)
+
+        driveDao.updateTrip(merged)
+        val absorbedIds = trips.drop(1).map { it.id }
+        driveDao.reassignEventsToSession(absorbedIds, merged.id)
+        driveDao.deleteTripsByIds(absorbedIds)
+        return merged
+    }
+
     suspend fun ungroupAndDeleteJourney(journeyId: Long) {
         driveDao.clearJourneyFromTrips(journeyId)
         driveDao.deleteJourneyById(journeyId)

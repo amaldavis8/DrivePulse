@@ -19,7 +19,15 @@ data class RouteComparison(
 
 object RouteIntelligence {
 
-    private const val ZONE_RADIUS_METERS = 500.0
+    const val ZONE_RADIUS_METERS = 500.0
+
+    private val GENERIC_ROUTE_NAMES = setOf(
+        "Morning Drive",
+        "Afternoon Drive",
+        "Evening Drive",
+        "Night Drive",
+        "Unnamed Drive"
+    )
 
     fun analyzeForTrip(
         target: DriveSession,
@@ -36,7 +44,7 @@ object RouteIntelligence {
         val avgScore = matches.map { it.safetyScore }.average().roundToInt()
 
         return RouteComparison(
-            routeName = target.tripName.ifBlank { "Frequent Route" },
+            routeName = TripNameResolver.displayTitle(target.tripName, target.startTimeMillis),
             tripCount = matches.size,
             avgDurationMinutes = avgDuration,
             durationDeltaMinutes = target.durationMinutes - avgDuration,
@@ -46,23 +54,39 @@ object RouteIntelligence {
         )
     }
 
+    /**
+     * Strict Point A → Point B route matching:
+     * - When BOTH trips have start & end GPS coordinates, strictly compare Haversine distance
+     *   against [ZONE_RADIUS_METERS] (never fall back to matching names).
+     * - Only fall back to name matching when GPS coordinates are missing (e.g., legacy CSV imports),
+     *   and only for explicit "A → B" route names (never generic or "Drive around ..." labels).
+     */
     fun isSameRoute(a: DriveSession, b: DriveSession): Boolean {
-        if (a.startLat != null && a.startLng != null && a.endLat != null && a.endLng != null &&
-            b.startLat != null && b.startLng != null && b.endLat != null && b.endLng != null
-        ) {
-            val startDist = haversineMeters(a.startLat, a.startLng, b.startLat, b.startLng)
-            val endDist = haversineMeters(a.endLat, a.endLng, b.endLat, b.endLng)
-            if (startDist <= ZONE_RADIUS_METERS && endDist <= ZONE_RADIUS_METERS) {
-                return true
-            }
+        val hasCoordsA = a.startLat != null && a.startLng != null && a.endLat != null && a.endLng != null
+        val hasCoordsB = b.startLat != null && b.startLng != null && b.endLat != null && b.endLng != null
+
+        if (hasCoordsA && hasCoordsB) {
+            val startDist = haversineMeters(a.startLat!!, a.startLng!!, b.startLat!!, b.startLng!!)
+            val endDist = haversineMeters(a.endLat!!, a.endLng!!, b.endLat!!, b.endLng!!)
+            return startDist <= ZONE_RADIUS_METERS && endDist <= ZONE_RADIUS_METERS
         }
 
         val nameA = a.tripName.trim()
         val nameB = b.tripName.trim()
-        if (nameA.isNotEmpty() && nameA.equals(nameB, ignoreCase = true) && !nameA.startsWith("Drive •")) {
-            return true
+        if (!isExplicitPointToPointName(nameA) || !isExplicitPointToPointName(nameB)) {
+            return false
         }
-        return false
+        return nameA.equals(nameB, ignoreCase = true)
+    }
+
+    fun isExplicitPointToPointName(name: String): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.startsWith("Drive around", ignoreCase = true)) return false
+        if (trimmed.startsWith("Drive •", ignoreCase = true)) return false
+        if (GENERIC_ROUTE_NAMES.any { it.equals(trimmed, ignoreCase = true) }) return false
+        val parts = trimmed.split("→")
+        return parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()
     }
 
     fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

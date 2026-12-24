@@ -37,7 +37,9 @@ class BackupSerializerTest {
             startLng = 76.1612,
             endLat = 10.5276,
             endLng = 76.2144,
-            note = "Heavy rain near \"Round\"\\East"
+            note = "Heavy rain near \"Round\"\\East",
+            stopCount = 8,
+            longestStopSeconds = 100
         )
         val events = listOf(
             DriveEvent(
@@ -104,6 +106,8 @@ class BackupSerializerTest {
         assertEquals(trip.endLat!!, parsedTrip.endLat!!, 0.00001)
         assertEquals(trip.endLng!!, parsedTrip.endLng!!, 0.00001)
         assertEquals(trip.note, parsedTrip.note)
+        assertEquals(trip.stopCount, parsedTrip.stopCount)
+        assertEquals(trip.longestStopSeconds, parsedTrip.longestStopSeconds)
 
         assertEquals(2, parsed.events.size)
         assertEquals(events[0].eventType, parsed.events[0].eventType)
@@ -111,6 +115,39 @@ class BackupSerializerTest {
         assertEquals(events[0].latitude!!, parsed.events[0].latitude!!, 0.00001)
         assertNull(parsed.events[1].latitude)
         assertNull(parsed.events[1].longitude)
+    }
+
+    @Test
+    fun legacyJsonWithoutStopMetricsDefaultsToZero() {
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "exportedAtMillis": 1765020000000,
+              "journeys": [],
+              "trips": [
+                {
+                  "id": 9,
+                  "startTimeMillis": 1765010000000,
+                  "endTimeMillis": 1765011200000,
+                  "durationMinutes": 20,
+                  "distanceKm": 10.5,
+                  "topSpeedKmh": 65.0,
+                  "avgSpeedKmh": 31.5,
+                  "harshBrakeCount": 0,
+                  "rapidAccelerationCount": 0,
+                  "screenDistractionCount": 0,
+                  "safetyScore": 100,
+                  "tripName": "Legacy Trip"
+                }
+              ],
+              "events": []
+            }
+        """.trimIndent()
+        val parsed = BackupSerializer.fromJson(legacyJson)
+        assertNotNull(parsed)
+        assertEquals(1, parsed!!.trips.size)
+        assertEquals(0, parsed.trips[0].stopCount)
+        assertEquals(0, parsed.trips[0].longestStopSeconds)
     }
 
     @Test

@@ -288,7 +288,9 @@ fun TripDetailScreen(
                     Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                         TrafficSplitSection(
                             movingSeconds = trip.movingSeconds,
-                            stoppedSeconds = trip.stoppedSeconds
+                            stoppedSeconds = trip.stoppedSeconds,
+                            stopCount = trip.stopCount,
+                            longestStopSeconds = trip.longestStopSeconds
                         )
                     }
                 }
@@ -455,13 +457,25 @@ fun TripDetailScreen(
 @Composable
 private fun TrafficSplitSection(
     movingSeconds: Int,
-    stoppedSeconds: Int
+    stoppedSeconds: Int,
+    stopCount: Int,
+    longestStopSeconds: Int
 ) {
     val total = (movingSeconds + stoppedSeconds).coerceAtLeast(1)
     val movingFraction = (movingSeconds.toFloat() / total).coerceIn(0.04f, 0.96f)
     val stoppedPct = ((stoppedSeconds.toFloat() / total) * 100f).roundToInt()
     val movingLabel = formatCompactMinutes(movingSeconds)
     val trafficLabel = formatCompactMinutes(stoppedSeconds)
+
+    val trafficDetail = buildString {
+        append("$trafficLabel traffic ($stoppedPct%)")
+        if (stopCount > 0) {
+            append(" · $stopCount ${if (stopCount == 1) "stop" else "stops"}")
+        }
+        if (longestStopSeconds > 0) {
+            append(" · longest ${formatStopDuration(longestStopSeconds)}")
+        }
+    }
 
     TonalSectionCard(verticalSpacing = 10.dp) {
         SectionMicroHeader(
@@ -505,6 +519,26 @@ private fun TrafficSplitSection(
                     .background(PulseSignatureBrush)
             )
         }
+
+        if (stopCount > 0 || longestStopSeconds > 0) {
+            Text(
+                text = trafficDetail,
+                style = TabularStyle.copy(
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            )
+        }
+    }
+}
+
+private fun formatStopDuration(seconds: Int): String {
+    val mins = seconds / 60
+    val secs = seconds % 60
+    return when {
+        mins > 0 && secs > 0 -> "${mins}m ${secs}s"
+        mins > 0 -> "${mins}m"
+        else -> "${secs}s"
     }
 }
 

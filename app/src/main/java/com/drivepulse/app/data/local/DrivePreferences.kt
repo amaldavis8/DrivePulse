@@ -6,7 +6,8 @@ data class PairedCarConfig(
     val deviceName: String? = null,
     val deviceAddress: String? = null,
     val requireAndroidAuto: Boolean = true,
-    val activeJourneyId: Long? = null
+    val activeJourneyId: Long? = null,
+    val autoMergeShortStops: Boolean = true
 )
 
 class DrivePreferences(context: Context) {
@@ -22,7 +23,8 @@ class DrivePreferences(context: Context) {
             deviceName = prefs.getString(KEY_CAR_NAME, null),
             deviceAddress = prefs.getString(KEY_CAR_ADDRESS, null),
             requireAndroidAuto = prefs.getBoolean(KEY_REQUIRE_ANDROID_AUTO, true),
-            activeJourneyId = if (rawJourneyId > 0L) rawJourneyId else null
+            activeJourneyId = if (rawJourneyId > 0L) rawJourneyId else null,
+            autoMergeShortStops = prefs.getBoolean(KEY_AUTO_MERGE_SHORT_STOPS, true)
         )
     }
 
@@ -38,6 +40,15 @@ class DrivePreferences(context: Context) {
             .putBoolean(KEY_REQUIRE_ANDROID_AUTO, required)
             .apply()
     }
+
+    fun setAutoMergeShortStops(enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_AUTO_MERGE_SHORT_STOPS, enabled)
+            .apply()
+    }
+
+    fun isAutoMergeShortStopsEnabled(): Boolean =
+        prefs.getBoolean(KEY_AUTO_MERGE_SHORT_STOPS, true)
 
     fun setActiveJourneyId(journeyId: Long?) {
         prefs.edit()
@@ -56,5 +67,6 @@ class DrivePreferences(context: Context) {
         private const val KEY_CAR_ADDRESS = "selected_car_address"
         private const val KEY_REQUIRE_ANDROID_AUTO = "require_android_auto"
         private const val KEY_ACTIVE_JOURNEY_ID = "active_journey_id"
+        private const val KEY_AUTO_MERGE_SHORT_STOPS = "auto_merge_short_stops"
     }
 }

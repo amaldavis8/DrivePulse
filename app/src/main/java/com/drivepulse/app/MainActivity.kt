@@ -199,6 +199,30 @@ class MainActivity : ComponentActivity() {
                             onCreateJourneyFromTrips = { name, ids ->
                                 viewModel.createJourneyFromTrips(name, ids)
                             },
+                            onMergeTrips = { ids ->
+                                viewModel.mergeTrips(
+                                    tripIds = ids,
+                                    resolveName = { first, last ->
+                                        com.drivepulse.app.domain.TripNameResolver.resolveTripName(
+                                            context = applicationContext,
+                                            startLat = first.startLat,
+                                            startLng = first.startLng,
+                                            endLat = last.endLat,
+                                            endLng = last.endLng,
+                                            startTimeMillis = first.startTimeMillis
+                                        )
+                                    },
+                                    onComplete = { merged ->
+                                        if (merged != null) {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Merged ${ids.size} trips into \"${merged.tripName}\"",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                )
+                            },
                             onStartActiveJourney = { name -> viewModel.startActiveJourney(name) },
                             onFinishActiveJourney = { viewModel.finishActiveJourney() },
                             onRefreshBluetoothDevices = { refreshPairedDevices() },
@@ -207,6 +231,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onToggleRequireAndroidAuto = { required ->
                                 viewModel.setRequireAndroidAuto(required)
+                            },
+                            onToggleAutoMergeShortStops = { enabled ->
+                                viewModel.setAutoMergeShortStops(enabled)
                             },
                             onOpenLocationSettings = { openAppDetailsSettings() },
                             onOpenBatterySettings = { openBatterySettings() },

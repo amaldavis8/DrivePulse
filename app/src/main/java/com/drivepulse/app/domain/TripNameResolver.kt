@@ -108,10 +108,10 @@ object TripNameResolver {
             }
 
             address?.let { addr ->
-                addr.locality
-                    ?: addr.subLocality
-                    ?: addr.subAdminArea
-                    ?: addr.adminArea
+                addr.subLocality?.takeIf { it.isNotBlank() }
+                    ?: addr.locality?.takeIf { it.isNotBlank() }
+                    ?: addr.subAdminArea?.takeIf { it.isNotBlank() }
+                    ?: addr.adminArea?.takeIf { it.isNotBlank() }
             }
         }
     }

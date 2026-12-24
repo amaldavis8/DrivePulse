@@ -3,13 +3,25 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Minimal 5-bar Pulse mark centered safely within the 66% adaptive icon zone (x: 33..75, y: 31..77) -->
+    <!-- Bar 1 (left, short) -->
     <path
-        android:fillColor="#0B0F17"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillColor="#7C3AED"
+        android:pathData="M36,46a3,3 0,0 1,3 3v10a3,3 0,0 1,-6 0v-10a3,3 0,0 1,3 -3z" />
+    <!-- Bar 2 (mid-tall) -->
     <path
-        android:fillColor="#10B981"
-        android:pathData="M54,24A30,30 0 1,0 84,54A30,30 0 0,0 54,24ZM54,32A22,22 0 1,1 32,54A22,22 0 0,1 54,32Z" />
+        android:fillColor="#8B5CF6"
+        android:pathData="M45,38a3,3 0,0 1,3 3v26a3,3 0,0 1,-6 0v-26a3,3 0,0 1,3 -3z" />
+    <!-- Bar 3 (center, tallest) -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M54,54L70,40L60,58Z" />
+        android:fillColor="#9B5CC2"
+        android:pathData="M54,32a3,3 0,0 1,3 3v38a3,3 0,0 1,-6 0v-38a3,3 0,0 1,3 -3z" />
+    <!-- Bar 4 (mid-short) -->
+    <path
+        android:fillColor="#AA5D9E"
+        android:pathData="M63,41a3,3 0,0 1,3 3v20a3,3 0,0 1,-6 0v-20a3,3 0,0 1,3 -3z" />
+    <!-- Bar 5 (right, short) -->
+    <path
+        android:fillColor="#B85D7A"
+        android:pathData="M72,48a3,3 0,0 1,3 3v6a3,3 0,0 1,-6 0v-6a3,3 0,0 1,3 -3z" />
 </vector>

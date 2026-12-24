@@ -29,6 +29,7 @@ import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.domain.MotionClassifier
 import com.drivepulse.app.domain.MotionEventType
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TripMerger
 import com.drivepulse.app.domain.TripNameResolver
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -82,6 +83,11 @@ class DriveTrackerService : Service() {
     private var totalDistanceMeters = 0f
     private var movingSecondsAcc = 0f
     private var stoppedSecondsAcc = 0f
+    private var hasStartedMoving = false
+    private var currentStopSecondsAcc = 0f
+    private var stopCountedForCurrentStop = false
+    private var stopCount = 0
+    private var longestStopSecondsAcc = 0f
     private var currentSpeedKmh = 0f
     private var topSpeedKmh = 0f
     private var speedSumKmh = 0f
@@ -232,6 +238,11 @@ class DriveTrackerService : Service() {
         totalDistanceMeters = 0f
         movingSecondsAcc = 0f
         stoppedSecondsAcc = 0f
+        hasStartedMoving = false
+        currentStopSecondsAcc = 0f
+        stopCountedForCurrentStop = false
+        stopCount = 0
+        longestStopSecondsAcc = 0f
         currentSpeedKmh = 0f
         topSpeedKmh = 0f
         speedSumKmh = 0f
@@ -315,8 +326,21 @@ class DriveTrackerService : Service() {
             if (dtSec in 0.2f..10f) {
                 if (speedKmh < STOPPED_SPEED_THRESHOLD_KMH) {
                     stoppedSecondsAcc += dtSec
+                    if (hasStartedMoving) {
+                        currentStopSecondsAcc += dtSec
+                        if (!stopCountedForCurrentStop && currentStopSecondsAcc >= FULL_STOP_MIN_SECONDS) {
+                            stopCount++
+                            stopCountedForCurrentStop = true
+                        }
+                        if (stopCountedForCurrentStop) {
+                            longestStopSecondsAcc = max(longestStopSecondsAcc, currentStopSecondsAcc)
+                        }
+                    }
                 } else {
                     movingSecondsAcc += dtSec
+                    hasStartedMoving = true
+                    currentStopSecondsAcc = 0f
+                    stopCountedForCurrentStop = false
                 }
             }
 
@@ -428,6 +452,8 @@ class DriveTrackerService : Service() {
         val endLng = lastLocation?.longitude
         val movingSec = movingSecondsAcc.roundToInt()
         val stoppedSec = stoppedSecondsAcc.roundToInt()
+        val stopCountSnapshot = stopCount
+        val longestStopSnapshot = longestStopSecondsAcc.roundToInt()
         val eventsSnapshot = recordedEvents.toList()
 
         _telemetryState.value = LiveTelemetryState()
@@ -462,10 +488,29 @@ class DriveTrackerService : Service() {
                 startLat = startLat,
                 startLng = startLng,
                 endLat = endLat,
-                endLng = endLng
+                endLng = endLng,
+                stopCount = stopCountSnapshot,
+                longestStopSeconds = longestStopSnapshot
             )
 
-            app?.repository?.saveTripWithEvents(session, eventsSnapshot)
+            val autoMergeEnabled = app?.preferences?.isAutoMergeShortStopsEnabled() ?: true
+            val prevTrip = if (autoMergeEnabled) app?.repository?.getLatestTripOnce() else null
+
+            if (prevTrip != null && TripMerger.shouldAutoMerge(prevTrip, session)) {
+                val mergedName = TripNameResolver.resolveTripName(
+                    context = applicationContext,
+                    startLat = prevTrip.startLat,
+                    startLng = prevTrip.startLng,
+                    endLat = session.endLat,
+                    endLng = session.endLng,
+                    startTimeMillis = prevTrip.startTimeMillis
+                )
+                val merged = TripMerger.mergePitStop(prevTrip, session, mergedName)
+                app?.repository?.saveMergedTripWithNewEvents(merged, eventsSnapshot)
+            } else {
+                app?.repository?.saveTripWithEvents(session, eventsSnapshot)
+            }
+
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -525,7 +570,7 @@ class DriveTrackerService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.tracking_notification_title))
             .setContentText(subtitle)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_drivepulse)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openAppIntent)
@@ -559,6 +604,7 @@ class DriveTrackerService : Service() {
         private const val EVENT_DEBOUNCE_MS = 3_000L
         private const val DISTRACTION_SPEED_THRESHOLD_KMH = 15f
         private const val STOPPED_SPEED_THRESHOLD_KMH = 2f
+        private const val FULL_STOP_MIN_SECONDS = 3.0f
         private const val LOCATION_INTERVAL_MS = 1_000L
         private const val MIN_TRIP_DISTANCE_KM = 0.2f
         private const val ANDROID_AUTO_HANDSHAKE_TIMEOUT_MS = 45_000L

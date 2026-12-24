@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Full-bleed Midnight Indigo base -->
+    <path
+        android:fillColor="#070811"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle soft radial violet glow behind the Pulse mark -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="52"
+                android:gradientRadius="46">
+                <item android:color="#883B1D7A" android:offset="0.0" />
+                <item android:color="#336D28D9" android:offset="0.48" />
+                <item android:color="#00070811" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

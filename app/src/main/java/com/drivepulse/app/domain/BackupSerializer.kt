@@ -135,7 +135,9 @@ object BackupSerializer {
             sb.append("\"startLng\": ").append(trip.startLng?.toString() ?: "null").append(", ")
             sb.append("\"endLat\": ").append(trip.endLat?.toString() ?: "null").append(", ")
             sb.append("\"endLng\": ").append(trip.endLng?.toString() ?: "null").append(", ")
-            sb.append("\"note\": ").append(jsonString(trip.note))
+            sb.append("\"note\": ").append(jsonString(trip.note)).append(", ")
+            sb.append("\"stopCount\": ").append(trip.stopCount).append(", ")
+            sb.append("\"longestStopSeconds\": ").append(trip.longestStopSeconds)
             sb.append('}')
         }
         if (backup.trips.isNotEmpty()) sb.append("\n  ")
@@ -209,7 +211,9 @@ object BackupSerializer {
                 startLng = obj["startLng"].asNullableDouble(),
                 endLat = obj["endLat"].asNullableDouble(),
                 endLng = obj["endLng"].asNullableDouble(),
-                note = obj["note"] as? String ?: ""
+                note = obj["note"] as? String ?: "",
+                stopCount = obj["stopCount"].asInt(0),
+                longestStopSeconds = obj["longestStopSeconds"].asInt(0)
             )
         }
 

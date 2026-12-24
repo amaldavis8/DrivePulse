@@ -83,6 +83,21 @@ interface DriveDao {
     @Query("UPDATE drive_sessions SET tripName = :tripName, note = :note WHERE id = :tripId")
     suspend fun updateTripNameAndNote(tripId: Long, tripName: String, note: String)
 
+    @Query("SELECT * FROM drive_sessions ORDER BY endTimeMillis DESC LIMIT 1")
+    suspend fun getLatestTripOnce(): DriveSession?
+
+    @Query("SELECT * FROM drive_sessions WHERE id IN (:ids) ORDER BY startTimeMillis ASC")
+    suspend fun getTripsByIdsOnce(ids: List<Long>): List<DriveSession>
+
+    @androidx.room.Update
+    suspend fun updateTrip(session: DriveSession)
+
+    @Query("UPDATE drive_events SET sessionId = :targetSessionId WHERE sessionId IN (:fromSessionIds)")
+    suspend fun reassignEventsToSession(fromSessionIds: List<Long>, targetSessionId: Long)
+
+    @Query("DELETE FROM drive_sessions WHERE id IN (:ids)")
+    suspend fun deleteTripsByIds(ids: List<Long>)
+
     @Query("DELETE FROM journeys WHERE id = :journeyId")
     suspend fun deleteJourneyById(journeyId: Long)
 }

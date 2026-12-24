@@ -44,11 +44,13 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Luggage
+import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Route
@@ -136,12 +138,22 @@ private enum class LogbookFilter(val label: String) {
 
 private sealed interface LogbookRow {
     val key: String
+    data class MonthHeader(
+        val monthKey: String,
+        val label: String,
+        val driveCount: Int,
+        val totalDistanceKm: Float,
+        val expanded: Boolean
+    ) : LogbookRow {
+        override val key: String get() = "month_$monthKey"
+    }
     data class DateHeader(
+        val monthKey: String,
         val label: String,
         val driveCount: Int,
         val totalDistanceKm: Float
     ) : LogbookRow {
-        override val key: String get() = "header_$label"
+        override val key: String get() = "header_${monthKey}_$label"
     }
     data class FeedEntry(val item: DriveFeedItem, val showDividerAbove: Boolean) : LogbookRow {
         override val key: String
@@ -162,11 +174,13 @@ fun DashboardScreen(
     onOpenTripDetail: (Long) -> Unit,
     onOpenJourneyDetail: (Long) -> Unit,
     onCreateJourneyFromTrips: (String, List<Long>) -> Unit,
+    onMergeTrips: (List<Long>) -> Unit,
     onStartActiveJourney: (String) -> Unit,
     onFinishActiveJourney: () -> Unit,
     onRefreshBluetoothDevices: () -> Unit,
     onSelectPairedCar: (String?, String?) -> Unit,
     onToggleRequireAndroidAuto: (Boolean) -> Unit,
+    onToggleAutoMergeShortStops: (Boolean) -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onExportCsv: () -> Unit,
@@ -187,6 +201,7 @@ fun DashboardScreen(
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedTripIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showGroupDialog by remember { mutableStateOf(false) }
+    var showMergeConfirmDialog by remember { mutableStateOf(false) }
     var showStartJourneyDialog by remember { mutableStateOf(false) }
     var showDriveConfirmDialog by remember { mutableStateOf(false) }
     var journeyNameInput by remember { mutableStateOf("") }
@@ -280,6 +295,9 @@ fun DashboardScreen(
                     onClub = {
                         journeyNameInput = ""
                         showGroupDialog = true
+                    },
+                    onMerge = {
+                        showMergeConfirmDialog = true
                     }
                 )
             } else {
@@ -433,6 +451,45 @@ fun DashboardScreen(
         )
     }
 
+    if (showMergeConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showMergeConfirmDialog = false },
+            containerColor = IndigoSurfaceElevated,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Merge ${selectedTripIds.size} Trips into 1?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    text = "Combines the selected trips chronologically into a single trip, summing distance, duration, stops, and driving events, and deletes the absorbed rows. This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = selectedTripIds.size >= 2,
+                    onClick = {
+                        onMergeTrips(selectedTripIds.toList())
+                        showMergeConfirmDialog = false
+                        isSelectionMode = false
+                        selectedTripIds = emptySet()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrchidSoft,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Merge Trips", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMergeConfirmDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
     if (showSettingsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSettingsSheet = false },
@@ -446,6 +503,7 @@ fun DashboardScreen(
                 tripCount = uiState.totalTripsLogged,
                 onSelectCar = { name, address -> onSelectPairedCar(name, address) },
                 onToggleRequireAndroidAuto = onToggleRequireAndroidAuto,
+                onToggleAutoMergeShortStops = onToggleAutoMergeShortStops,
                 onOpenLocationSettings = onOpenLocationSettings,
                 onOpenBatterySettings = onOpenBatterySettings,
                 onExportCsv = {
@@ -729,7 +787,15 @@ private fun TripsLogbookPage(
         }
     }
 
-    val rows = remember(allFeedItems) { buildGroupedLogbookRows(allFeedItems) }
+    var expandedMonths by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    val filterActive = selectedFilter != LogbookFilter.ALL
+    val rows = remember(allFeedItems, expandedMonths, filterActive) {
+        buildGroupedLogbookRows(
+            items = allFeedItems,
+            expandedMonths = expandedMonths,
+            expandAllByDefault = filterActive
+        )
+    }
     val hasActiveJourney = uiState.activeJourney != null
 
     LazyColumn(
@@ -867,13 +933,69 @@ private fun TripsLogbookPage(
                 key = { _, row -> row.key }
             ) { _, row ->
                 when (row) {
+                    is LogbookRow.MonthHeader -> {
+                        val driveWord = if (row.driveCount == 1) "drive" else "drives"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .padding(top = 14.dp, bottom = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(IndigoSurface)
+                                .clickable {
+                                    expandedMonths = expandedMonths.toMutableMap().apply {
+                                        put(row.monthKey, !row.expanded)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (row.expanded) {
+                                        Icons.Rounded.ExpandMore
+                                    } else {
+                                        Icons.Rounded.ChevronRight
+                                    },
+                                    contentDescription = if (row.expanded) "Collapse month" else "Expand month",
+                                    tint = LavenderAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = row.label,
+                                    color = TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp
+                                )
+                            }
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    "%d %s · %.1f km",
+                                    row.driveCount,
+                                    driveWord,
+                                    row.totalDistanceKm
+                                ),
+                                style = TabularStyle.copy(
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                        }
+                    }
                     is LogbookRow.DateHeader -> {
                         val driveWord = if (row.driveCount == 1) "drive" else "drives"
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp)
-                                .padding(top = 18.dp, bottom = 4.dp)
+                                .padding(top = 14.dp, bottom = 4.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1631,32 +1753,44 @@ private fun DockTab(
 private fun SelectionActionBar(
     selectedCount: Int,
     onCancel: () -> Unit,
-    onClub: () -> Unit
+    onClub: () -> Unit,
+    onMerge: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(IndigoSurfaceElevated.copy(alpha = 0.96f))
-            .border(1.dp, OrchidSoft.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .clip(RoundedCornerShape(20.dp))
+            .background(IndigoSurfaceElevated.copy(alpha = 0.97f))
+            .border(1.dp, OrchidSoft.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = "$selectedCount selected",
-            color = TextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onCancel) {
-                Text("Cancel", color = TextSecondary, fontSize = 13.sp)
-            }
+            Text(
+                text = "$selectedCount ${if (selectedCount == 1) "trip" else "trips"} selected",
+                color = TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Cancel",
+                color = TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Button(
                 enabled = selectedCount > 0,
                 onClick = onClub,
@@ -1664,10 +1798,28 @@ private fun SelectionActionBar(
                     containerColor = OrchidSoft,
                     contentColor = TextPrimary
                 ),
-                shape = RoundedCornerShape(999.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Text("Club into Journey", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Group as Road Trip", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            if (selectedCount >= 2) {
+                OutlinedButton(
+                    onClick = onMerge,
+                    border = BorderStroke(1.dp, ActionButtonBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(ActionButtonFill, RoundedCornerShape(12.dp))
+                ) {
+                    Icon(Icons.Rounded.Merge, contentDescription = null, tint = ActionButtonContent, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Merge into 1 Trip", color = ActionButtonContent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
     }
@@ -1841,6 +1993,7 @@ private fun SettingsBottomSheet(
     tripCount: Int,
     onSelectCar: (String?, String?) -> Unit,
     onToggleRequireAndroidAuto: (Boolean) -> Unit,
+    onToggleAutoMergeShortStops: (Boolean) -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onExportCsv: () -> Unit,
@@ -2025,6 +2178,41 @@ private fun SettingsBottomSheet(
             )
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(IndigoSurfaceElevated)
+                .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Auto-merge short stops (≤10 min)",
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Combines quick pit stops into one trip (skips round trips)",
+                    color = TextMuted,
+                    fontSize = 11.5.sp
+                )
+            }
+            Switch(
+                checked = carConfig.autoMergeShortStops,
+                onCheckedChange = onToggleAutoMergeShortStops,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = TextPrimary,
+                    checkedTrackColor = OrchidSoft,
+                    uncheckedTrackColor = IndigoSurface,
+                    uncheckedBorderColor = HairlineBorder
+                )
+            )
+        }
+
         BluetoothDeviceRow(
             title = "Auto-detect any Car Bluetooth",
             subtitle = "Default handsfree/car audio filter",
@@ -2091,47 +2279,91 @@ private fun midnightTextFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = LavenderAccent
 )
 
-private fun buildGroupedLogbookRows(items: List<DriveFeedItem>): List<LogbookRow> {
+private fun buildGroupedLogbookRows(
+    items: List<DriveFeedItem>,
+    expandedMonths: Map<String, Boolean>,
+    expandAllByDefault: Boolean
+): List<LogbookRow> {
     if (items.isEmpty()) return emptyList()
     val rows = mutableListOf<LogbookRow>()
+    val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
+    val monthLabelFmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
     val headerFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
 
     val todayCal = Calendar.getInstance()
     val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val itemCal = Calendar.getInstance()
 
-    val grouped = linkedMapOf<String, MutableList<DriveFeedItem>>()
+    val byMonth = linkedMapOf<String, Pair<String, MutableList<DriveFeedItem>>>()
     for (item in items) {
-        itemCal.timeInMillis = item.sortTimeMillis
-        val headerLabel = when {
-            isSameDay(itemCal, todayCal) -> "TODAY"
-            isSameDay(itemCal, yesterdayCal) -> "YESTERDAY"
-            else -> headerFmt.format(Date(item.sortTimeMillis)).uppercase(Locale.getDefault())
-        }
-        grouped.getOrPut(headerLabel) { mutableListOf() }.add(item)
+        val date = Date(item.sortTimeMillis)
+        val monthKey = monthKeyFmt.format(date)
+        val monthLabel = monthLabelFmt.format(date).uppercase(Locale.getDefault())
+        byMonth.getOrPut(monthKey) { monthLabel to mutableListOf() }.second.add(item)
     }
 
-    for ((headerLabel, dayItems) in grouped) {
-        val driveCount = dayItems.sumOf { entry ->
+    var monthIdx = 0
+    for ((monthKey, monthEntry) in byMonth) {
+        val (monthLabel, monthItems) = monthEntry
+        val monthDriveCount = monthItems.sumOf { entry ->
             when (entry) {
                 is DriveFeedItem.SingleTrip -> 1
                 is DriveFeedItem.JourneyGroup -> entry.summary.legs.size
             }
         }
-        val totalDistanceKm = dayItems.sumOf { entry ->
+        val monthDistanceKm = monthItems.sumOf { entry ->
             when (entry) {
                 is DriveFeedItem.SingleTrip -> entry.trip.distanceKm.toDouble()
                 is DriveFeedItem.JourneyGroup -> entry.summary.totalDistanceKm.toDouble()
             }
         }.toFloat()
-        rows += LogbookRow.DateHeader(
-            label = headerLabel,
-            driveCount = driveCount,
-            totalDistanceKm = totalDistanceKm
+        val expanded = expandedMonths[monthKey] ?: (expandAllByDefault || monthIdx == 0)
+
+        rows += LogbookRow.MonthHeader(
+            monthKey = monthKey,
+            label = monthLabel,
+            driveCount = monthDriveCount,
+            totalDistanceKm = monthDistanceKm,
+            expanded = expanded
         )
-        dayItems.forEachIndexed { idx, entry ->
-            rows += LogbookRow.FeedEntry(item = entry, showDividerAbove = idx > 0)
+
+        if (expanded) {
+            val byDay = linkedMapOf<String, MutableList<DriveFeedItem>>()
+            for (item in monthItems) {
+                itemCal.timeInMillis = item.sortTimeMillis
+                val headerLabel = when {
+                    isSameDay(itemCal, todayCal) -> "TODAY"
+                    isSameDay(itemCal, yesterdayCal) -> "YESTERDAY"
+                    else -> headerFmt.format(Date(item.sortTimeMillis)).uppercase(Locale.getDefault())
+                }
+                byDay.getOrPut(headerLabel) { mutableListOf() }.add(item)
+            }
+
+            for ((headerLabel, dayItems) in byDay) {
+                val driveCount = dayItems.sumOf { entry ->
+                    when (entry) {
+                        is DriveFeedItem.SingleTrip -> 1
+                        is DriveFeedItem.JourneyGroup -> entry.summary.legs.size
+                    }
+                }
+                val totalDistanceKm = dayItems.sumOf { entry ->
+                    when (entry) {
+                        is DriveFeedItem.SingleTrip -> entry.trip.distanceKm.toDouble()
+                        is DriveFeedItem.JourneyGroup -> entry.summary.totalDistanceKm.toDouble()
+                    }
+                }.toFloat()
+                rows += LogbookRow.DateHeader(
+                    monthKey = monthKey,
+                    label = headerLabel,
+                    driveCount = driveCount,
+                    totalDistanceKm = totalDistanceKm
+                )
+                dayItems.forEachIndexed { idx, entry ->
+                    rows += LogbookRow.FeedEntry(item = entry, showDividerAbove = idx > 0)
+                }
+            }
         }
+        monthIdx++
     }
     return rows
 }

@@ -2,7 +2,10 @@ package com.drivepulse.app.domain
 
 import com.drivepulse.app.data.local.DriveSession
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteAndCsvImportTest {
@@ -41,6 +44,71 @@ class RouteAndCsvImportTest {
         assertEquals(23, comparison.avgDurationMinutes)
         assertEquals(3, comparison.durationDeltaMinutes)
         assertEquals(95, comparison.avgSafetyScore)
+    }
+
+    @Test
+    fun doesNotMatchTripsOver500mApartEvenWithSameName() {
+        val trip1 = DriveSession(
+            id = 1L,
+            startTimeMillis = 1_700_000_000_000L,
+            endTimeMillis = 1_700_001_200_000L,
+            durationMinutes = 20,
+            distanceKm = 5.0f,
+            topSpeedKmh = 60f,
+            avgSpeedKmh = 30f,
+            harshBrakeCount = 0,
+            rapidAccelerationCount = 0,
+            screenDistractionCount = 0,
+            safetyScore = 100,
+            tripName = "Thrissur → Thrissur",
+            startLat = 10.5100,
+            startLng = 76.2100,
+            endLat = 10.5276,
+            endLng = 76.2144
+        )
+        // Shift start latitude by ~0.01 deg (~1.1 km apart)
+        val trip2 = trip1.copy(
+            id = 2L,
+            startLat = 10.5200,
+            startLng = 76.2100
+        )
+
+        assertFalse(RouteIntelligence.isSameRoute(trip1, trip2))
+        assertNull(RouteIntelligence.analyzeForTrip(trip2, listOf(trip1, trip2)))
+    }
+
+    @Test
+    fun nameFallbackAppliesOnlyWhenCoordsMissingAndExplicitPointToPoint() {
+        val base = DriveSession(
+            id = 1L,
+            startTimeMillis = 1_700_000_000_000L,
+            endTimeMillis = 1_700_001_200_000L,
+            durationMinutes = 18,
+            distanceKm = 8.0f,
+            topSpeedKmh = 58f,
+            avgSpeedKmh = 27f,
+            harshBrakeCount = 0,
+            rapidAccelerationCount = 0,
+            screenDistractionCount = 0,
+            safetyScore = 100,
+            tripName = "Punkunnam → Ayyanthole"
+        )
+        assertTrue(RouteIntelligence.isSameRoute(base, base.copy(id = 2L)))
+
+        listOf(
+            "Drive around Thrissur",
+            "Drive • 6:55 pm",
+            "Morning Drive",
+            "Afternoon Drive",
+            "Evening Drive",
+            "Night Drive",
+            "Unnamed Drive",
+            "Punkunnam → "
+        ).forEach { genericName ->
+            val a = base.copy(tripName = genericName)
+            val b = base.copy(id = 2L, tripName = genericName)
+            assertFalse("Should not match generic name: $genericName", RouteIntelligence.isSameRoute(a, b))
+        }
     }
 
     @Test
