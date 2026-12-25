@@ -69,13 +69,17 @@ import com.drivepulse.app.domain.RouteComparison
 import com.drivepulse.app.domain.SafetyScoreCalculator
 import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.ui.theme.AmberWarning
+import com.drivepulse.app.ui.theme.CoolSilver
+import com.drivepulse.app.ui.theme.CoralMuted
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.HairlineBorder
 import com.drivepulse.app.ui.theme.IndigoSurfaceElevated
 import com.drivepulse.app.ui.theme.LavenderAccent
+import com.drivepulse.app.ui.theme.NeutralBarFill
 import com.drivepulse.app.ui.theme.ObsidianBg
 import com.drivepulse.app.ui.theme.OrchidSoft
-import com.drivepulse.app.ui.theme.PulseSignatureBrush
+import com.drivepulse.app.ui.theme.QuietMutedGrey
+import com.drivepulse.app.ui.theme.SageMint
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.TextSecondary
@@ -177,7 +181,7 @@ fun TripDetailScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = trip.note,
-                            color = LavenderAccent.copy(alpha = 0.88f),
+                            color = CoolSilver,
                             fontSize = 12.sp,
                             fontStyle = FontStyle.Italic,
                             maxLines = 1,
@@ -324,28 +328,33 @@ fun TripDetailScreen(
                             title = "Score Breakdown"
                         )
 
-                        BreakdownRow("Base Score", "Starting score", "+100 pts", LavenderAccent)
+                        BreakdownRow("Base Score", "Starting score", "+100 pts", TextPrimary)
                         BreakdownRow(
                             "Harsh Brakes",
                             "${trip.harshBrakeCount} events (-5 / 10 km)",
                             formatDeduction(breakdown.harshBrakeDeduction),
-                            if (trip.harshBrakeCount > 0) CoralSoft else TextMuted
+                            if (breakdown.harshBrakeDeduction > 0.05f) CoralMuted else QuietMutedGrey
                         )
                         BreakdownRow(
                             "Rapid Accelerations",
                             "${trip.rapidAccelerationCount} events (-3 / 10 km)",
                             formatDeduction(breakdown.rapidAccelDeduction),
-                            if (trip.rapidAccelerationCount > 0) AmberWarning else TextMuted
+                            if (breakdown.rapidAccelDeduction > 0.05f) CoralMuted else QuietMutedGrey
                         )
                         BreakdownRow(
                             "Screen Unlocks (>15 km/h)",
                             "${trip.screenDistractionCount} events (-2 each)",
                             formatDeduction(breakdown.distractionDeduction),
-                            if (trip.screenDistractionCount > 0) AmberWarning else TextMuted
+                            if (breakdown.distractionDeduction > 0.05f) CoralMuted else QuietMutedGrey
                         )
 
                         HorizontalDivider(color = HairlineBorder)
 
+                        val finalScoreColor = when {
+                            trip.safetyScore == 100 -> SageMint
+                            trip.safetyScore >= 80 -> TextPrimary
+                            else -> AmberWarning
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -362,7 +371,7 @@ fun TripDetailScreen(
                                 style = TabularStyle.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp,
-                                    color = scoreColor
+                                    color = finalScoreColor
                                 )
                             )
                         }
@@ -467,13 +476,13 @@ private fun TrafficSplitSection(
     val movingLabel = formatCompactMinutes(movingSeconds)
     val trafficLabel = formatCompactMinutes(stoppedSeconds)
 
-    val trafficDetail = buildString {
-        append("$trafficLabel traffic ($stoppedPct%)")
+    val stopsDetail = buildString {
         if (stopCount > 0) {
-            append(" · $stopCount ${if (stopCount == 1) "stop" else "stops"}")
+            append("$stopCount ${if (stopCount == 1) "stop" else "stops"}")
         }
         if (longestStopSeconds > 0) {
-            append(" · longest ${formatStopDuration(longestStopSeconds)}")
+            if (isNotEmpty()) append(" · ")
+            append("longest ${formatStopDuration(longestStopSeconds)}")
         }
     }
 
@@ -516,13 +525,13 @@ private fun TrafficSplitSection(
                     .fillMaxWidth(movingFraction)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(3.dp))
-                    .background(PulseSignatureBrush)
+                    .background(NeutralBarFill)
             )
         }
 
-        if (stopCount > 0 || longestStopSeconds > 0) {
+        if (stopsDetail.isNotEmpty()) {
             Text(
-                text = trafficDetail,
+                text = stopsDetail,
                 style = TabularStyle.copy(
                     color = TextMuted,
                     fontSize = 12.sp
@@ -553,8 +562,8 @@ private fun RouteIntelligenceSection(
         else -> "(on average)"
     }
     val deltaColor = when {
-        comparison.durationDeltaMinutes > 2 -> CoralSoft
-        comparison.durationDeltaMinutes < 0 -> LavenderAccent
+        comparison.durationDeltaMinutes > 0 -> CoralMuted
+        comparison.durationDeltaMinutes < 0 -> SageMint
         else -> TextSecondary
     }
 
@@ -630,7 +639,7 @@ private fun EventTimelineSection(events: List<DriveEvent>) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircleOutline,
                     contentDescription = null,
-                    tint = LavenderAccent,
+                    tint = CoolSilver,
                     modifier = Modifier
                         .padding(top = 1.dp)
                         .size(18.dp)

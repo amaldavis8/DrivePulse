@@ -41,8 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.drivepulse.app.domain.SafetyScoreCalculator
 import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.ui.theme.AmberWarning
+import com.drivepulse.app.ui.theme.CoolSilver
 import com.drivepulse.app.ui.theme.HairlineBorder
-import com.drivepulse.app.ui.theme.LavenderAccent
 import com.drivepulse.app.ui.theme.ObsidianBg
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
@@ -92,7 +92,7 @@ fun JourneyDetailScreen(
                     )
                     Text(
                         text = "${summary.legs.size} clubbed legs • ${rangeDateFmt.format(Date(summary.earliestStartMillis))} – ${rangeDateFmt.format(Date(summary.latestStartMillis))}",
-                        color = LavenderAccent,
+                        color = CoolSilver,
                         fontSize = 12.sp
                     )
                 }
@@ -242,7 +242,7 @@ fun JourneyDetailScreen(
                                     if (leg.note.isNotBlank()) {
                                         Text(
                                             text = leg.note,
-                                            color = LavenderAccent.copy(alpha = 0.85f),
+                                            color = CoolSilver,
                                             fontSize = 12.sp,
                                             fontStyle = FontStyle.Italic,
                                             maxLines = 1,

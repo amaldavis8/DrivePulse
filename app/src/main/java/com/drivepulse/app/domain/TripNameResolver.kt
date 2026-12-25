@@ -83,6 +83,45 @@ object TripNameResolver {
         }
     }
 
+    fun isDistrictVariant(candidate: String, district: String): Boolean {
+        val a = candidate.trim().lowercase(Locale.ROOT)
+        val b = district.trim().lowercase(Locale.ROOT)
+        if (a == b) return true
+        return a.replace("h", "") == b.replace("h", "")
+    }
+
+    /**
+     * Chooses the most accurate neighborhood/town name from Android Geocoder fields without
+     * letting a district-level spelling variant (e.g., "Trissur" vs "Thrissur") overwrite a
+     * specific town like "Chitilappilly".
+     */
+    fun selectBestPlaceName(
+        locality: String?,
+        subLocality: String?,
+        subAdminArea: String?,
+        adminArea: String?
+    ): String? {
+        val cleanLocality = locality?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanSubLocality = subLocality?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanSubAdmin = subAdminArea?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanAdmin = adminArea?.trim()?.takeIf { it.isNotEmpty() }
+
+        if (cleanLocality != null &&
+            (cleanSubAdmin == null || !isDistrictVariant(cleanLocality, cleanSubAdmin))
+        ) {
+            return cleanLocality
+        }
+
+        if (cleanSubLocality != null &&
+            (cleanSubAdmin == null || !isDistrictVariant(cleanSubLocality, cleanSubAdmin)) &&
+            (cleanLocality == null || !isDistrictVariant(cleanSubLocality, cleanLocality))
+        ) {
+            return cleanSubLocality
+        }
+
+        return cleanLocality ?: cleanSubLocality ?: cleanSubAdmin ?: cleanAdmin
+    }
+
     private suspend fun reverseGeocodePlace(
         context: Context,
         lat: Double,
@@ -108,10 +147,12 @@ object TripNameResolver {
             }
 
             address?.let { addr ->
-                addr.subLocality?.takeIf { it.isNotBlank() }
-                    ?: addr.locality?.takeIf { it.isNotBlank() }
-                    ?: addr.subAdminArea?.takeIf { it.isNotBlank() }
-                    ?: addr.adminArea?.takeIf { it.isNotBlank() }
+                selectBestPlaceName(
+                    locality = addr.locality,
+                    subLocality = addr.subLocality,
+                    subAdminArea = addr.subAdminArea,
+                    adminArea = addr.adminArea
+                )
             }
         }
     }

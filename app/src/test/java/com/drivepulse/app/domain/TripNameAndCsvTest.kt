@@ -66,4 +66,44 @@ class TripNameAndCsvTest {
             TripNameResolver.displayTitle("Chitilappilly → Thrissur", cal.timeInMillis, utc)
         )
     }
+
+    @Test
+    fun selectsSpecificTownWithoutDistrictVariantOverwriting() {
+        // Town outside main city: keep locality "Chitilappilly" instead of subLocality "Trissur"
+        assertEquals(
+            "Chitilappilly",
+            TripNameResolver.selectBestPlaceName(
+                locality = "Chitilappilly",
+                subLocality = "Trissur",
+                subAdminArea = "Thrissur",
+                adminArea = "Kerala"
+            )
+        )
+
+        // Inside main city ("Thrissur"): prefer specific neighborhood "Amalanagar"
+        assertEquals(
+            "Amalanagar",
+            TripNameResolver.selectBestPlaceName(
+                locality = "Thrissur",
+                subLocality = "Amalanagar",
+                subAdminArea = "Thrissur",
+                adminArea = "Kerala"
+            )
+        )
+
+        // Both city and subLocality are district variants ("Thrissur" / "Trissur"): fall back to locality
+        assertEquals(
+            "Thrissur",
+            TripNameResolver.selectBestPlaceName(
+                locality = "Thrissur",
+                subLocality = "Trissur",
+                subAdminArea = "Thrissur",
+                adminArea = "Kerala"
+            )
+        )
+
+        // Direct spelling variant helper verification
+        assertTrue(TripNameResolver.isDistrictVariant("Trissur", "Thrissur"))
+        assertTrue(TripNameResolver.isDistrictVariant("thrissur", "TRISSUR"))
+    }
 }

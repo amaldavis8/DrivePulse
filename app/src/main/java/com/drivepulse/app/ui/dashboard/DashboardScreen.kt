@@ -1,5 +1,6 @@
 package com.drivepulse.app.ui.dashboard
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -103,26 +104,28 @@ import com.drivepulse.app.data.local.Journey
 import com.drivepulse.app.data.local.PairedCarConfig
 import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.service.LiveTelemetryState
+import com.drivepulse.app.ui.theme.ActionButtonActiveBorder
+import com.drivepulse.app.ui.theme.ActionButtonActiveFill
 import com.drivepulse.app.ui.theme.ActionButtonBorder
 import com.drivepulse.app.ui.theme.ActionButtonContent
 import com.drivepulse.app.ui.theme.ActionButtonFill
 import com.drivepulse.app.ui.theme.AmberWarning
+import com.drivepulse.app.ui.theme.CoolSilver
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.DrivePlumFill
-import com.drivepulse.app.ui.theme.DustyRosePlum
 import com.drivepulse.app.ui.theme.HairlineBorder
 import com.drivepulse.app.ui.theme.IndigoSurface
 import com.drivepulse.app.ui.theme.IndigoSurfaceElevated
 import com.drivepulse.app.ui.theme.LavenderAccent
+import com.drivepulse.app.ui.theme.NeutralBarFill
 import com.drivepulse.app.ui.theme.ObsidianBg
 import com.drivepulse.app.ui.theme.OrchidSoft
-import com.drivepulse.app.ui.theme.PulseDockActiveBrush
 import com.drivepulse.app.ui.theme.PulseDriveRimBrush
-import com.drivepulse.app.ui.theme.PulseSignatureBrush
+import com.drivepulse.app.ui.theme.SlateControlBorder
+import com.drivepulse.app.ui.theme.SlateControlFill
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.TextSecondary
-import com.drivepulse.app.ui.theme.VioletDeep
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -206,6 +209,16 @@ fun DashboardScreen(
     var showDriveConfirmDialog by remember { mutableStateOf(false) }
     var journeyNameInput by remember { mutableStateOf("") }
     var logbookFilter by remember { mutableStateOf(LogbookFilter.ALL) }
+
+    BackHandler(enabled = (pagerState.currentPage == 1 && isSelectionMode) || pagerState.currentPage != 0) {
+        if (pagerState.currentPage == 1 && isSelectionMode) {
+            isSelectionMode = false
+            selectedTripIds = emptySet()
+        } else {
+            onSelectTab(0)
+            coroutineScope.launch { pagerState.animateScrollToPage(0) }
+        }
+    }
 
     val isTracking = uiState.liveTelemetry.isTracking || uiState.liveTelemetry.awaitingAndroidAuto
     val openSettings = {
@@ -717,7 +730,7 @@ private fun OverviewPage(
                             trailing = {
                                 Text(
                                     text = "See all →",
-                                    color = LavenderAccent,
+                                    color = CoolSilver,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
@@ -871,7 +884,9 @@ private fun TripsLogbookPage(
                                 .clip(RoundedCornerShape(50))
                                 .then(
                                     if (isSelected) {
-                                        Modifier.background(PulseSignatureBrush)
+                                        Modifier
+                                            .background(SlateControlFill)
+                                            .border(1.dp, SlateControlBorder, RoundedCornerShape(50))
                                     } else {
                                         Modifier
                                             .background(IndigoSurface)
@@ -962,7 +977,7 @@ private fun TripsLogbookPage(
                                         Icons.Rounded.ChevronRight
                                     },
                                     contentDescription = if (row.expanded) "Collapse month" else "Expand month",
-                                    tint = LavenderAccent,
+                                    tint = CoolSilver,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
@@ -1087,7 +1102,7 @@ private fun MinimalHeader(
             ) {
                 Text(
                     text = "DRIVEPULSE",
-                    color = LavenderAccent,
+                    color = CoolSilver,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.8.sp
@@ -1160,7 +1175,9 @@ private fun SummaryRangeSelector(
                     .clip(RoundedCornerShape(999.dp))
                     .then(
                         if (isSelected) {
-                            Modifier.background(PulseSignatureBrush)
+                            Modifier
+                                .background(SlateControlFill)
+                                .border(1.dp, SlateControlBorder, RoundedCornerShape(999.dp))
                         } else {
                             Modifier
                         }
@@ -1218,7 +1235,7 @@ private fun LongestTripSection(
             Text(
                 text = "Score ${trip.safetyScore}",
                 style = TabularStyle.copy(
-                    color = if (trip.safetyScore >= 80) DustyRosePlum else scoreAccentColor(trip.safetyScore),
+                    color = scoreAccentColor(trip.safetyScore),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -1267,6 +1284,7 @@ private fun HabitRow(
     ratio: Float
 ) {
     val pct = (ratio.coerceIn(0f, 1f) * 100f).roundToInt()
+    val barColor = if (pct < 85) AmberWarning else NeutralBarFill
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1297,14 +1315,14 @@ private fun HabitRow(
                 Text(
                     text = "$pct%",
                     style = TabularStyle.copy(
-                        color = TextPrimary,
+                        color = if (pct < 85) AmberWarning else TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 )
             }
         }
-        GradientProgressBar(ratio = ratio, height = 6.dp)
+        GradientProgressBar(ratio = ratio, height = 6.dp, fillColor = barColor)
     }
 }
 
@@ -1318,10 +1336,10 @@ private fun LogbookActionChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (active) VioletDeep.copy(alpha = 0.42f) else ActionButtonFill)
+            .background(if (active) ActionButtonActiveFill else ActionButtonFill)
             .border(
                 width = 1.dp,
-                color = if (active) OrchidSoft else ActionButtonBorder,
+                color = if (active) ActionButtonActiveBorder else ActionButtonBorder,
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
@@ -1536,7 +1554,7 @@ private fun LogbookJourneyRow(
                 Icon(
                     imageVector = Icons.Rounded.Luggage,
                     contentDescription = null,
-                    tint = LavenderAccent,
+                    tint = CoolSilver,
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
@@ -1550,7 +1568,7 @@ private fun LogbookJourneyRow(
                 )
                 Text(
                     text = "${summary.legs.size} legs",
-                    color = LavenderAccent,
+                    color = CoolSilver,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -1723,7 +1741,9 @@ private fun DockTab(
             .clip(RoundedCornerShape(999.dp))
             .then(
                 if (selected) {
-                    Modifier.background(PulseDockActiveBrush)
+                    Modifier
+                        .background(SlateControlFill)
+                        .border(1.dp, SlateControlBorder, RoundedCornerShape(999.dp))
                 } else {
                     Modifier
                 }
@@ -1761,7 +1781,7 @@ private fun SelectionActionBar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(IndigoSurfaceElevated.copy(alpha = 0.97f))
-            .border(1.dp, OrchidSoft.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .border(1.dp, SlateControlBorder, RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1795,9 +1815,10 @@ private fun SelectionActionBar(
                 enabled = selectedCount > 0,
                 onClick = onClub,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = OrchidSoft,
+                    containerColor = SlateControlFill,
                     contentColor = TextPrimary
                 ),
+                border = BorderStroke(1.dp, ActionButtonActiveBorder),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f)

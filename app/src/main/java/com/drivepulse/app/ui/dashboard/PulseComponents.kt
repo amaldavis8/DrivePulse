@@ -48,15 +48,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.drivepulse.app.domain.SafetyRating
 import com.drivepulse.app.ui.theme.AmberWarning
+import com.drivepulse.app.ui.theme.CoolSilver
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.DustyRosePlum
 import com.drivepulse.app.ui.theme.GlowRoseMuted
 import com.drivepulse.app.ui.theme.GlowVioletMid
 import com.drivepulse.app.ui.theme.HairlineBorder
 import com.drivepulse.app.ui.theme.IndigoSurface
-import com.drivepulse.app.ui.theme.LavenderAccent
+import com.drivepulse.app.ui.theme.NeutralBarFill
 import com.drivepulse.app.ui.theme.OrchidSoft
-import com.drivepulse.app.ui.theme.PulseSignatureBrush
+import com.drivepulse.app.ui.theme.ScoreEdgeIndigo
+import com.drivepulse.app.ui.theme.ScoreTextNeutral
+import com.drivepulse.app.ui.theme.SlateControlBorder
+import com.drivepulse.app.ui.theme.SlateControlFill
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.UnlitBarTrack
@@ -67,13 +71,12 @@ import kotlin.math.roundToInt
 val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
 
 fun scoreAccentColor(score: Int): Color = when {
-    score >= 80 -> LavenderAccent
-    score >= 60 -> AmberWarning
-    else -> CoralSoft
+    score >= 80 -> ScoreTextNeutral
+    else -> AmberWarning
 }
 
 fun scoreDotColor(score: Int): Color = when {
-    score >= 80 -> OrchidSoft
+    score >= 80 -> ScoreEdgeIndigo
     score >= 60 -> AmberWarning
     else -> CoralSoft
 }
@@ -107,10 +110,10 @@ fun ScoreStatusPill(
     score: Int,
     modifier: Modifier = Modifier
 ) {
-    val dotColor = if (score >= 80) LavenderAccent else scoreDotColor(score)
+    val dotColor = scoreDotColor(score)
     val textColor = if (score >= 80) TextPrimary.copy(alpha = 0.92f) else scoreAccentColor(score)
-    val bgColor = if (score >= 80) Color(0xFF1F1C36).copy(alpha = 0.72f) else dotColor.copy(alpha = 0.14f)
-    val borderColor = if (score >= 80) Color(0xFF423F63).copy(alpha = 0.65f) else dotColor.copy(alpha = 0.38f)
+    val bgColor = if (score >= 80) SlateControlFill.copy(alpha = 0.85f) else dotColor.copy(alpha = 0.14f)
+    val borderColor = if (score >= 80) SlateControlBorder else dotColor.copy(alpha = 0.38f)
 
     Surface(
         color = bgColor,
@@ -266,7 +269,7 @@ fun TonalSectionCard(
     }
 }
 
-/** Consistent uppercase tracked section micro-header with subtle 14.dp lavender icon. */
+/** Consistent uppercase tracked section micro-header with subtle 14.dp cool silver icon. */
 @Composable
 fun SectionMicroHeader(
     icon: ImageVector,
@@ -287,12 +290,12 @@ fun SectionMicroHeader(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = LavenderAccent,
+                tint = CoolSilver,
                 modifier = Modifier.size(14.dp)
             )
             Text(
                 text = title.uppercase(),
-                color = LavenderAccent,
+                color = CoolSilver,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp,
@@ -365,7 +368,8 @@ fun UnifiedTripComputerStrip(
 fun GradientProgressBar(
     ratio: Float,
     modifier: Modifier = Modifier,
-    height: Dp = 6.dp
+    height: Dp = 6.dp,
+    fillColor: Color = NeutralBarFill
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = ratio.coerceIn(0f, 1f),
@@ -387,7 +391,7 @@ fun GradientProgressBar(
                     .fillMaxWidth(animatedProgress)
                     .fillMaxHeight()
                     .clip(shape)
-                    .background(PulseSignatureBrush)
+                    .background(fillColor)
             )
         }
     }
@@ -399,16 +403,15 @@ fun ScoreEdgeAccentBar(
     modifier: Modifier = Modifier,
     isJourney: Boolean = false
 ) {
-    val brush = when {
-        isJourney -> Brush.verticalGradient(listOf(OrchidSoft, DustyRosePlum, VioletDeep))
-        score >= 80 -> Brush.verticalGradient(listOf(OrchidSoft, VioletDeep))
-        score >= 60 -> Brush.verticalGradient(listOf(AmberWarning, AmberWarning.copy(alpha = 0.72f)))
-        else -> Brush.verticalGradient(listOf(CoralSoft, CoralSoft.copy(alpha = 0.72f)))
+    val color = when {
+        isJourney -> ScoreEdgeIndigo
+        score >= 80 -> ScoreEdgeIndigo
+        else -> AmberWarning
     }
     Box(
         modifier = modifier
             .width(3.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(brush)
+            .background(color)
     )
 }

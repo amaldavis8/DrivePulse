@@ -26,10 +26,23 @@ val GlowRoseMuted = Color(0xFF9D446E)
 val AmberWarning = Color(0xFFD98A4E)
 val CoralSoft = Color(0xFFD95B72)
 
-// Action buttons (distinct from neutral filter pills)
-val ActionButtonFill = Color(0xFF1E1638)
-val ActionButtonBorder = VioletDeep.copy(alpha = 0.6f)
-val ActionButtonContent = Color(0xFFC4B5FD)
+// Stealth 85/10/5 neutral controls & semantic tints
+val SlateControlFill = Color(0xFF222436)
+val SlateControlBorder = Color(0xFF343750)
+val CoolSilver = Color(0xFF9496B0)
+val NeutralBarFill = Color(0xFFD6D8E6)
+val ScoreEdgeIndigo = Color(0xFF7C5CFF)
+val ScoreTextNeutral = Color(0xFFEAEAF2)
+val QuietMutedGrey = Color(0xFF7A7D99)
+val SageMint = Color(0xFF8ED1B2)
+val CoralMuted = Color(0xFFE07A8C)
+
+// Action buttons (rounded-rectangle dark slate, distinct from capsule filter pills)
+val ActionButtonFill = Color(0xFF1F2134)
+val ActionButtonActiveFill = Color(0xFF282B44)
+val ActionButtonBorder = Color(0xFF363954)
+val ActionButtonActiveBorder = Color(0xFF4E5278)
+val ActionButtonContent = Color(0xFFF4F4F8)
 
 // Typography (brightened ~12–15% for daytime / in-car legibility)
 val TextPrimary = Color(0xFFF4F4F8)
@@ -39,13 +52,6 @@ val TextMuted = Color(0xFF8588A6)
 val PulseSignatureStops = listOf(VioletDeep, OrchidSoft, DustyRosePlum)
 
 val PulseSignatureBrush = Brush.horizontalGradient(PulseSignatureStops)
-
-val PulseDockActiveBrush = Brush.horizontalGradient(
-    listOf(
-        Color(0xFF4C2391).copy(alpha = 0.85f),
-        Color(0xFF8E4662).copy(alpha = 0.78f)
-    )
-)
 
 val PulseDriveRimBrush = Brush.sweepGradient(
     listOf(OrchidSoft, DustyRosePlum, VioletDeep, OrchidSoft)
