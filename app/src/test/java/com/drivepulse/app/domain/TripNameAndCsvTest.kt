@@ -106,4 +106,33 @@ class TripNameAndCsvTest {
         assertTrue(TripNameResolver.isDistrictVariant("Trissur", "Thrissur"))
         assertTrue(TripNameResolver.isDistrictVariant("thrissur", "TRISSUR"))
     }
+
+    @Test
+    fun formatsTripTimeRangeSubtitleCleanly() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val startCal = java.util.Calendar.getInstance(utc).apply {
+            set(2026, java.util.Calendar.DECEMBER, 23, 17, 18, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val endCal = java.util.Calendar.getInstance(utc).apply {
+            set(2026, java.util.Calendar.DECEMBER, 23, 17, 46, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+
+        val subtitle = TripNameResolver.formatTripTimeRangeSubtitle(
+            startTimeMillis = startCal.timeInMillis,
+            endTimeMillis = endCal.timeInMillis,
+            timeZone = utc,
+            locale = java.util.Locale.US
+        )
+        assertEquals("Wed, Dec 23 • 5:18 pm – 5:46 pm", subtitle)
+
+        val single = TripNameResolver.formatTripTimeRangeSubtitle(
+            startTimeMillis = startCal.timeInMillis,
+            endTimeMillis = startCal.timeInMillis,
+            timeZone = utc,
+            locale = java.util.Locale.US
+        )
+        assertEquals("Wed, Dec 23 • 5:18 pm", single)
+    }
 }

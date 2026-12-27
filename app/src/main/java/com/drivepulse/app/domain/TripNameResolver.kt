@@ -83,6 +83,24 @@ object TripNameResolver {
         }
     }
 
+    /** Formats a trip top-bar subtitle as e.g. "Wed, Dec 23 • 5:18 pm – 5:46 pm". */
+    fun formatTripTimeRangeSubtitle(
+        startTimeMillis: Long,
+        endTimeMillis: Long,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val dateFmt = java.text.SimpleDateFormat("EEE, MMM d", locale).apply { this.timeZone = timeZone }
+        val timeFmt = java.text.SimpleDateFormat("h:mm a", locale).apply { this.timeZone = timeZone }
+        val dateStr = dateFmt.format(java.util.Date(startTimeMillis))
+        val startStr = timeFmt.format(java.util.Date(startTimeMillis)).lowercase(locale)
+        if (endTimeMillis <= startTimeMillis) {
+            return "$dateStr • $startStr"
+        }
+        val endStr = timeFmt.format(java.util.Date(endTimeMillis)).lowercase(locale)
+        return "$dateStr • $startStr – $endStr"
+    }
+
     fun isDistrictVariant(candidate: String, district: String): Boolean {
         val a = candidate.trim().lowercase(Locale.ROOT)
         val b = district.trim().lowercase(Locale.ROOT)

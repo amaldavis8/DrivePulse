@@ -113,10 +113,10 @@ fun TripDetailScreen(
     val rating = SafetyScoreCalculator.ratingFor(trip.safetyScore)
     val scoreColor = scoreAccentColor(trip.safetyScore)
 
-    val dateFormatter = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
-    val timeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val titleText = TripNameResolver.displayTitle(trip.tripName, trip.startTimeMillis)
-    val subtitleText = "${dateFormatter.format(Date(trip.startTimeMillis))} • ${timeFormatter.format(Date(trip.startTimeMillis))}"
+    val subtitleText = remember(trip.startTimeMillis, trip.endTimeMillis) {
+        TripNameResolver.formatTripTimeRangeSubtitle(trip.startTimeMillis, trip.endTimeMillis)
+    }
 
     Scaffold(
         containerColor = ObsidianBg,

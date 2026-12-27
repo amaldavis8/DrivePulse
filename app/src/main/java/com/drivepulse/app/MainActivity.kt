@@ -2,6 +2,8 @@ package com.drivepulse.app
 
 import android.Manifest
 import android.bluetooth.BluetoothManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.drivepulse.app.data.local.DiagnosticsLog
 import com.drivepulse.app.domain.BackupSerializer
 import com.drivepulse.app.domain.CsvExporter
 import com.drivepulse.app.service.DriveTrackerService
@@ -48,6 +51,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pairedDevices by mutableStateOf<List<BluetoothDeviceItem>>(emptyList())
+    private var diagnosticsText by mutableStateOf("")
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -225,7 +229,23 @@ class MainActivity : ComponentActivity() {
                             },
                             onStartActiveJourney = { name -> viewModel.startActiveJourney(name) },
                             onFinishActiveJourney = { viewModel.finishActiveJourney() },
-                            onRefreshBluetoothDevices = { refreshPairedDevices() },
+                            onRefreshBluetoothDevices = {
+                                refreshPairedDevices()
+                                refreshDiagnostics()
+                            },
+                            diagnosticsText = diagnosticsText,
+                            onCopyDiagnostics = {
+                                if (diagnosticsText.isNotBlank()) {
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("DrivePulse Diagnostics", diagnosticsText))
+                                    Toast.makeText(this@MainActivity, "Diagnostics log copied", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onClearDiagnostics = {
+                                DiagnosticsLog.clear(this@MainActivity)
+                                refreshDiagnostics()
+                                Toast.makeText(this@MainActivity, "Diagnostics log cleared", Toast.LENGTH_SHORT).show()
+                            },
                             onSelectPairedCar = { name, address ->
                                 viewModel.selectPairedCar(name, address)
                             },
@@ -274,6 +294,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshSystemReadiness()
         refreshPairedDevices()
+        refreshDiagnostics()
+    }
+
+    private fun refreshDiagnostics() {
+        diagnosticsText = DiagnosticsLog.getDisplayText(this)
     }
 
     private fun refreshSystemReadiness() {

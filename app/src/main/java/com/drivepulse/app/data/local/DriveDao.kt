@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -80,8 +81,34 @@ interface DriveDao {
     @Query("SELECT * FROM journeys ORDER BY createdAtMillis DESC")
     suspend fun getAllJourneysOnce(): List<Journey>
 
+    @Query("UPDATE drive_sessions SET tripName = :tripName WHERE id = :tripId")
+    suspend fun updateTripName(tripId: Long, tripName: String)
+
     @Query("UPDATE drive_sessions SET tripName = :tripName, note = :note WHERE id = :tripId")
     suspend fun updateTripNameAndNote(tripId: Long, tripName: String, note: String)
+
+    @Transaction
+    suspend fun insertTripWithEventsAtomic(
+        session: DriveSession,
+        events: List<DriveEvent>
+    ): Long {
+        val sessionId = insertTrip(session)
+        if (events.isNotEmpty()) {
+            insertEvents(events.map { it.copy(id = 0L, sessionId = sessionId) })
+        }
+        return sessionId
+    }
+
+    @Transaction
+    suspend fun updateMergedTripWithNewEventsAtomic(
+        mergedSession: DriveSession,
+        newEvents: List<DriveEvent>
+    ) {
+        updateTrip(mergedSession)
+        if (newEvents.isNotEmpty()) {
+            insertEvents(newEvents.map { it.copy(id = 0L, sessionId = mergedSession.id) })
+        }
+    }
 
     @Query("SELECT * FROM drive_sessions ORDER BY endTimeMillis DESC LIMIT 1")
     suspend fun getLatestTripOnce(): DriveSession?

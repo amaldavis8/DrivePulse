@@ -21,18 +21,16 @@ class DriveRepository(private val driveDao: DriveDao) {
     suspend fun saveTripWithEvents(
         session: DriveSession,
         events: List<DriveEvent>
-    ): Long {
-        val sessionId = driveDao.insertTrip(session)
-        if (events.isNotEmpty()) {
-            driveDao.insertEvents(events.map { it.copy(sessionId = sessionId) })
-        }
-        return sessionId
-    }
+    ): Long = driveDao.insertTripWithEventsAtomic(session, events)
 
     suspend fun importTrips(sessions: List<DriveSession>) {
         if (sessions.isNotEmpty()) {
             driveDao.insertAll(sessions)
         }
+    }
+
+    suspend fun updateTripName(tripId: Long, tripName: String) {
+        driveDao.updateTripName(tripId, tripName.trim())
     }
 
     suspend fun updateTripNameAndNote(tripId: Long, tripName: String, note: String) {
@@ -112,10 +110,7 @@ class DriveRepository(private val driveDao: DriveDao) {
         mergedSession: DriveSession,
         newEvents: List<DriveEvent>
     ) {
-        driveDao.updateTrip(mergedSession)
-        if (newEvents.isNotEmpty()) {
-            driveDao.insertEvents(newEvents.map { it.copy(id = 0L, sessionId = mergedSession.id) })
-        }
+        driveDao.updateMergedTripWithNewEventsAtomic(mergedSession, newEvents)
     }
 
     suspend fun mergeTripsByIds(

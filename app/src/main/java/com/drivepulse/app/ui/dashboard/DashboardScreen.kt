@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -181,6 +182,9 @@ fun DashboardScreen(
     onStartActiveJourney: (String) -> Unit,
     onFinishActiveJourney: () -> Unit,
     onRefreshBluetoothDevices: () -> Unit,
+    diagnosticsText: String,
+    onCopyDiagnostics: () -> Unit,
+    onClearDiagnostics: () -> Unit,
     onSelectPairedCar: (String?, String?) -> Unit,
     onToggleRequireAndroidAuto: (Boolean) -> Unit,
     onToggleAutoMergeShortStops: (Boolean) -> Unit,
@@ -538,7 +542,10 @@ fun DashboardScreen(
                 onRestoreJsonBackup = {
                     showSettingsSheet = false
                     onRestoreJsonBackup()
-                }
+                },
+                diagnosticsText = diagnosticsText,
+                onCopyDiagnostics = onCopyDiagnostics,
+                onClearDiagnostics = onClearDiagnostics
             )
         }
     }
@@ -2021,7 +2028,10 @@ private fun SettingsBottomSheet(
     onShareCsv: () -> Unit,
     onImportCsv: () -> Unit,
     onExportJsonBackup: () -> Unit,
-    onRestoreJsonBackup: () -> Unit
+    onRestoreJsonBackup: () -> Unit,
+    diagnosticsText: String,
+    onCopyDiagnostics: () -> Unit,
+    onClearDiagnostics: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -2256,6 +2266,63 @@ private fun SettingsBottomSheet(
                     onClick = { onSelectCar(device.name, device.address) }
                 )
             }
+        }
+
+        HorizontalDivider(color = HairlineBorder)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "DIAGNOSTICS LOG",
+                color = CoolSilver,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.4.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Copy",
+                    color = if (diagnosticsText.isNotBlank()) TextPrimary else TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = diagnosticsText.isNotBlank(), onClick = onCopyDiagnostics)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                Text(
+                    text = "Clear",
+                    color = if (diagnosticsText.isNotBlank()) TextSecondary else TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = diagnosticsText.isNotBlank(), onClick = onClearDiagnostics)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(IndigoSurfaceElevated)
+                .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Text(
+                text = diagnosticsText.ifBlank {
+                    "No tracking events recorded yet. Recent Bluetooth, Android Auto, and save events will appear here locally."
+                },
+                color = if (diagnosticsText.isNotBlank()) TextSecondary else TextMuted,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                fontFamily = if (diagnosticsText.isNotBlank()) FontFamily.Monospace else FontFamily.Default
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))

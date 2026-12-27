@@ -24,6 +24,7 @@ import androidx.lifecycle.Observer
 import com.drivepulse.app.DrivePulseApp
 import com.drivepulse.app.MainActivity
 import com.drivepulse.app.R
+import com.drivepulse.app.data.local.DiagnosticsLog
 import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.domain.MotionClassifier
@@ -39,12 +40,15 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -73,6 +77,9 @@ class DriveTrackerService : Service() {
     private var awaitingAndroidAuto = false
     private var androidAutoVerified = false
     private var requireAndroidAutoForSession = false
+
+    @Volatile
+    private var isSaving = false
 
     private var startTimeMillis = 0L
     private var firstLocation: Location? = null
@@ -103,11 +110,20 @@ class DriveTrackerService : Service() {
 
     private val androidAutoTimeoutRunnable = Runnable {
         if (awaitingAndroidAuto && !androidAutoVerified) {
-            abortWithoutSaving()
+            DiagnosticsLog.record(this, "AA_TIMEOUT", "No projection after 45s")
+            abortWithoutSaving("AA_TIMEOUT")
         }
     }
 
     private val carConnectionObserver = Observer<Int> { connectionType ->
+        val stateName = when (connectionType) {
+            CarConnection.CONNECTION_TYPE_PROJECTION -> "PROJECTION"
+            CarConnection.CONNECTION_TYPE_NATIVE -> "NATIVE"
+            CarConnection.CONNECTION_TYPE_NOT_CONNECTED -> "NOT_CONNECTED"
+            else -> "UNKNOWN($connectionType)"
+        }
+        DiagnosticsLog.record(this, "AA_STATE", stateName)
+
         val connected = connectionType == CarConnection.CONNECTION_TYPE_PROJECTION ||
             connectionType == CarConnection.CONNECTION_TYPE_NATIVE
 
@@ -115,8 +131,8 @@ class DriveTrackerService : Service() {
             androidAutoVerified = true
             awaitingAndroidAuto = false
             mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
-            if (!isTracking) {
-                startTripTracking()
+            if (!isTracking && !isSaving) {
+                startTripTracking("AA_$stateName")
             } else {
                 publishTelemetry()
             }
@@ -124,7 +140,7 @@ class DriveTrackerService : Service() {
             val wasVerified = androidAutoVerified
             androidAutoVerified = false
             if (requireAndroidAutoForSession && wasVerified && isTracking) {
-                finishTripAndStop()
+                finishTripAndStop("AA_DISCONNECTED")
             }
         }
     }
@@ -165,34 +181,55 @@ class DriveTrackerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isServiceActive = true
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         createNotificationChannel()
 
         carConnection = CarConnection(this).also { conn ->
-            conn.type.observeForever(carConnectionObserver)
+            runCatching { conn.type.observeForever(carConnectionObserver) }
+                .onFailure {
+                    DiagnosticsLog.record(this, "SERVICE_ERROR", "CarConnection: ${it::class.java.simpleName}: ${it.message}")
+                }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        if (action == null) {
+            DiagnosticsLog.record(this, "SERVICE_NULL_INTENT", "Ignored null restart intent")
+            if (!isTracking && !awaitingAndroidAuto && !isSaving) {
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
+        when (action) {
             ACTION_STOP_TRACKING -> {
-                if (awaitingAndroidAuto && !isTracking) {
-                    abortWithoutSaving()
-                } else {
-                    finishTripAndStop()
+                when {
+                    isSaving -> {
+                        DiagnosticsLog.record(this, "STOP_IGNORED", "Save already in progress")
+                    }
+                    awaitingAndroidAuto && !isTracking -> {
+                        abortWithoutSaving("ACTION_STOP_WHILE_AWAITING")
+                    }
+                    else -> {
+                        finishTripAndStop("ACTION_STOP_TRACKING")
+                    }
                 }
-                return START_NOT_STICKY
             }
 
             ACTION_SYNC_ANDROID_AUTO, ACTION_START_AWAITING_ANDROID_AUTO -> {
-                if (!isTracking) {
+                if (isSaving) {
+                    DiagnosticsLog.record(this, "START_DEFERRED", "$action ignored while saving")
+                } else if (!isTracking) {
                     requireAndroidAutoForSession = true
                     if (androidAutoVerified) {
-                        startTripTracking()
+                        startTripTracking(action.substringAfterLast('.'))
                     } else if (!awaitingAndroidAuto) {
                         awaitingAndroidAuto = true
                         promoteToForeground("Checking Android Auto connection...")
                         publishTelemetry()
+                        DiagnosticsLog.record(this, "AA_AWAITING", "Started 45s handshake")
                         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
                         mainHandler.postDelayed(
                             androidAutoTimeoutRunnable,
@@ -202,32 +239,40 @@ class DriveTrackerService : Service() {
                 }
             }
 
-            ACTION_START_TRACKING, null -> {
-                requireAndroidAutoForSession = false
-                awaitingAndroidAuto = false
-                mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
-                if (!isTracking) {
-                    startTripTracking()
+            ACTION_START_TRACKING -> {
+                if (isSaving) {
+                    DiagnosticsLog.record(this, "START_DEFERRED", "START_TRACKING ignored while saving")
+                } else {
+                    requireAndroidAutoForSession = false
+                    awaitingAndroidAuto = false
+                    mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
+                    if (!isTracking) {
+                        startTripTracking("START_TRACKING")
+                    }
                 }
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun promoteToForeground(subtitle: String) {
         val notification = buildNotification(subtitle)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            DiagnosticsLog.record(this, "SERVICE_ERROR", "startForeground: ${it::class.java.simpleName}: ${it.message}")
         }
     }
 
-    private fun startTripTracking() {
+    private fun startTripTracking(source: String) {
         isTracking = true
         awaitingAndroidAuto = false
         startTimeMillis = System.currentTimeMillis()
@@ -255,17 +300,22 @@ class DriveTrackerService : Service() {
         lastDistractionTimestamp = 0L
 
         promoteToForeground("Monitoring GPS speed, traffic time, and events locally.")
+        DiagnosticsLog.record(this, "TRACKING_STARTED", source)
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
-        ContextCompat.registerReceiver(
-            this,
-            screenReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }.onFailure {
+            DiagnosticsLog.record(this, "SERVICE_ERROR", "screenReceiver: ${it::class.java.simpleName}: ${it.message}")
+        }
 
         startLocationUpdates()
         publishTelemetry()
@@ -279,18 +329,25 @@ class DriveTrackerService : Service() {
             this, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
-        if (!hasFine && !hasCoarse) return
+        if (!hasFine && !hasCoarse) {
+            DiagnosticsLog.record(this, "LOC_PERM_MISSING", "No fine/coarse location permission")
+            return
+        }
 
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, LOCATION_INTERVAL_MS)
             .setMinUpdateIntervalMillis(LOCATION_INTERVAL_MS)
             .setMinUpdateDistanceMeters(0f)
             .build()
 
-        fusedLocationClient.requestLocationUpdates(
-            request,
-            locationCallback,
-            Looper.getMainLooper()
-        )
+        runCatching {
+            fusedLocationClient.requestLocationUpdates(
+                request,
+                locationCallback,
+                Looper.getMainLooper()
+            )
+        }.onFailure {
+            DiagnosticsLog.record(this, "SERVICE_ERROR", "requestLocationUpdates: ${it::class.java.simpleName}: ${it.message}")
+        }
     }
 
     private fun handleNewLocation(location: Location) {
@@ -399,31 +456,49 @@ class DriveTrackerService : Service() {
         publishTelemetry()
     }
 
-    private fun abortWithoutSaving() {
+    private fun abortWithoutSaving(reason: String) {
         awaitingAndroidAuto = false
         isTracking = false
         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
         tearDownListeners()
         _telemetryState.value = LiveTelemetryState()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        DiagnosticsLog.record(this, "ABORTED", reason)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
 
-    private fun finishTripAndStop() {
-        if (!isTracking) {
-            abortWithoutSaving()
+    private fun finishTripAndStop(reason: String, stopServiceWhenDone: Boolean = true) {
+        if (isSaving) {
+            DiagnosticsLog.record(this, "FINISH_IGNORED", "$reason (already saving)")
             return
         }
+        if (!isTracking) {
+            if (stopServiceWhenDone) {
+                abortWithoutSaving("IDLE_$reason")
+            }
+            return
+        }
+
         isTracking = false
         awaitingAndroidAuto = false
+        isSaving = true
         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
         tearDownListeners()
 
         val distanceKm = ((totalDistanceMeters / 1000f) * 10f).roundToInt() / 10f
         if (distanceKm < MIN_TRIP_DISTANCE_KM) {
+            val meters = totalDistanceMeters.roundToInt()
+            DiagnosticsLog.record(
+                this,
+                "SKIPPED_SHORT",
+                String.format(Locale.US, "%s (%dm / %.1f km)", reason, meters, distanceKm)
+            )
             _telemetryState.value = LiveTelemetryState()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            isSaving = false
+            if (stopServiceWhenDone) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelf()
+            }
             return
         }
 
@@ -438,7 +513,6 @@ class DriveTrackerService : Service() {
             (((distanceKm / durationMinutes) * 60f) * 10f).roundToInt() / 10f
         }
         val roundedTopSpeed = (topSpeedKmh * 10f).roundToInt() / 10f
-
         val safetyScore = SafetyScoreCalculator.calculate(
             distanceKm = distanceKm,
             harshBrakeCount = harshBrakeCount,
@@ -446,6 +520,8 @@ class DriveTrackerService : Service() {
             screenDistractionCount = screenDistractionCount
         )
 
+        // Snapshot everything synchronously before clearing telemetry or leaving main thread.
+        val tripStartMillis = startTimeMillis
         val startLat = firstLocation?.latitude
         val startLng = firstLocation?.longitude
         val endLat = lastLocation?.latitude
@@ -454,70 +530,126 @@ class DriveTrackerService : Service() {
         val stoppedSec = stoppedSecondsAcc.roundToInt()
         val stopCountSnapshot = stopCount
         val longestStopSnapshot = longestStopSecondsAcc.roundToInt()
+        val harshBrakesSnapshot = harshBrakeCount
+        val rapidAccelsSnapshot = rapidAccelerationCount
+        val distractionsSnapshot = screenDistractionCount
         val eventsSnapshot = recordedEvents.toList()
+        val fallbackName = TripNameResolver.timeOfDayLabel(tripStartMillis)
 
         _telemetryState.value = LiveTelemetryState()
+        DiagnosticsLog.record(
+            this,
+            "FINISH_TRIGGERED",
+            String.format(Locale.US, "%s (%.1f km, %d ev)", reason, distanceKm, eventsSnapshot.size)
+        )
 
-        serviceScope.launch {
-            val app = application as? DrivePulseApp
-            val activeJourneyId = app?.preferences?.getActiveJourneyId()
-            val resolvedName = TripNameResolver.resolveTripName(
-                context = applicationContext,
-                startLat = startLat,
-                startLng = startLng,
-                endLat = endLat,
-                endLng = endLng,
-                startTimeMillis = startTimeMillis
-            )
+        val app = application as? DrivePulseApp
+        val appContext = applicationContext
+        val persistScope = app?.appScope ?: serviceScope
 
-            val session = DriveSession(
-                startTimeMillis = startTimeMillis,
-                endTimeMillis = endTime,
-                durationMinutes = durationMinutes,
-                distanceKm = distanceKm,
-                topSpeedKmh = roundedTopSpeed,
-                avgSpeedKmh = avgSpeedKmh,
-                harshBrakeCount = harshBrakeCount,
-                rapidAccelerationCount = rapidAccelerationCount,
-                screenDistractionCount = screenDistractionCount,
-                safetyScore = safetyScore,
-                tripName = resolvedName,
-                movingSeconds = movingSec,
-                stoppedSeconds = stoppedSec,
-                journeyId = activeJourneyId,
-                startLat = startLat,
-                startLng = startLng,
-                endLat = endLat,
-                endLng = endLng,
-                stopCount = stopCountSnapshot,
-                longestStopSeconds = longestStopSnapshot
-            )
+        persistScope.launch {
+            try {
+                if (app == null) {
+                    DiagnosticsLog.record(appContext, "SERVICE_ERROR", "DrivePulseApp unavailable")
+                    return@launch
+                }
 
-            val autoMergeEnabled = app?.preferences?.isAutoMergeShortStopsEnabled() ?: true
-            val prevTrip = if (autoMergeEnabled) app?.repository?.getLatestTripOnce() else null
+                // 1) SAVE-FIRST: persist to Room immediately with fallback name inside NonCancellable.
+                var targetTripId = 0L
+                var geoStartLat = startLat
+                var geoStartLng = startLng
+                var geoStartTime = tripStartMillis
+                var savedName = fallbackName
 
-            if (prevTrip != null && TripMerger.shouldAutoMerge(prevTrip, session)) {
-                val mergedName = TripNameResolver.resolveTripName(
-                    context = applicationContext,
-                    startLat = prevTrip.startLat,
-                    startLng = prevTrip.startLng,
-                    endLat = session.endLat,
-                    endLng = session.endLng,
-                    startTimeMillis = prevTrip.startTimeMillis
+                withContext(NonCancellable) {
+                    val activeJourneyId = app.preferences.getActiveJourneyId()
+                    val session = DriveSession(
+                        startTimeMillis = tripStartMillis,
+                        endTimeMillis = endTime,
+                        durationMinutes = durationMinutes,
+                        distanceKm = distanceKm,
+                        topSpeedKmh = roundedTopSpeed,
+                        avgSpeedKmh = avgSpeedKmh,
+                        harshBrakeCount = harshBrakesSnapshot,
+                        rapidAccelerationCount = rapidAccelsSnapshot,
+                        screenDistractionCount = distractionsSnapshot,
+                        safetyScore = safetyScore,
+                        tripName = fallbackName,
+                        movingSeconds = movingSec,
+                        stoppedSeconds = stoppedSec,
+                        journeyId = activeJourneyId,
+                        startLat = startLat,
+                        startLng = startLng,
+                        endLat = endLat,
+                        endLng = endLng,
+                        stopCount = stopCountSnapshot,
+                        longestStopSeconds = longestStopSnapshot
+                    )
+
+                    val autoMergeEnabled = app.preferences.isAutoMergeShortStopsEnabled()
+                    val prevTrip = if (autoMergeEnabled) app.repository.getLatestTripOnce() else null
+
+                    if (prevTrip != null && TripMerger.shouldAutoMerge(prevTrip, session)) {
+                        val initialMergedName = prevTrip.tripName.ifBlank { fallbackName }
+                        val merged = TripMerger.mergePitStop(prevTrip, session, initialMergedName)
+                        app.repository.saveMergedTripWithNewEvents(merged, eventsSnapshot)
+                        targetTripId = merged.id
+                        geoStartLat = prevTrip.startLat
+                        geoStartLng = prevTrip.startLng
+                        geoStartTime = prevTrip.startTimeMillis
+                        savedName = initialMergedName
+                        DiagnosticsLog.record(
+                            appContext,
+                            "AUTO_MERGED",
+                            String.format(Locale.US, "id=%d dist=%.1fkm", merged.id, merged.distanceKm)
+                        )
+                    } else {
+                        targetTripId = app.repository.saveTripWithEvents(session, eventsSnapshot)
+                        DiagnosticsLog.record(
+                            appContext,
+                            "SAVED_TRIP",
+                            String.format(Locale.US, "id=%d %.1fkm \"%s\"", targetTripId, distanceKm, fallbackName)
+                        )
+                    }
+                }
+
+                // 2) GEOCODE AFTER SAVE: resolve locality name and update only tripName.
+                val resolvedName = TripNameResolver.resolveTripName(
+                    context = appContext,
+                    startLat = geoStartLat,
+                    startLng = geoStartLng,
+                    endLat = endLat,
+                    endLng = endLng,
+                    startTimeMillis = geoStartTime
                 )
-                val merged = TripMerger.mergePitStop(prevTrip, session, mergedName)
-                app?.repository?.saveMergedTripWithNewEvents(merged, eventsSnapshot)
-            } else {
-                app?.repository?.saveTripWithEvents(session, eventsSnapshot)
+                if (targetTripId > 0L && resolvedName.isNotBlank() && resolvedName != savedName) {
+                    withContext(NonCancellable) {
+                        app.repository.updateTripName(targetTripId, resolvedName)
+                    }
+                    DiagnosticsLog.record(appContext, "GEOCODED", "id=$targetTripId \"$resolvedName\"")
+                }
+            } catch (t: Throwable) {
+                DiagnosticsLog.record(
+                    appContext,
+                    "SERVICE_ERROR",
+                    "save: ${t::class.java.simpleName}: ${t.message}"
+                )
+            } finally {
+                isSaving = false
+                if (stopServiceWhenDone) {
+                    mainHandler.post {
+                        if (!isTracking && !awaitingAndroidAuto && !isSaving) {
+                            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                            stopSelf()
+                        }
+                    }
+                }
             }
-
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
         }
     }
 
     private fun tearDownListeners() {
-        fusedLocationClient.removeLocationUpdates(locationCallback)
+        runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
         runCatching { unregisterReceiver(screenReceiver) }
     }
 
@@ -581,11 +713,19 @@ class DriveTrackerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isServiceActive = false
         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
-        carConnection?.type?.removeObserver(carConnectionObserver)
-        if (isTracking) {
-            tearDownListeners()
-            _telemetryState.value = LiveTelemetryState()
+        runCatching { carConnection?.type?.removeObserver(carConnectionObserver) }
+
+        if (isTracking && !isSaving) {
+            val distKm = ((totalDistanceMeters / 1000f) * 10f).roundToInt() / 10f
+            if (distKm >= MIN_TRIP_DISTANCE_KM) {
+                finishTripAndStop(reason = "ON_DESTROY_RESCUE", stopServiceWhenDone = false)
+            } else {
+                tearDownListeners()
+                _telemetryState.value = LiveTelemetryState()
+                DiagnosticsLog.record(this, "DESTROYED_SHORT", String.format(Locale.US, "%.1f km", distKm))
+            }
         }
         serviceScope.cancel()
         super.onDestroy()
@@ -609,35 +749,57 @@ class DriveTrackerService : Service() {
         private const val MIN_TRIP_DISTANCE_KM = 0.2f
         private const val ANDROID_AUTO_HANDSHAKE_TIMEOUT_MS = 45_000L
 
+        @Volatile
+        var isServiceActive: Boolean = false
+            private set
+
         private val _telemetryState = MutableStateFlow(LiveTelemetryState())
         val telemetryState: StateFlow<LiveTelemetryState> = _telemetryState.asStateFlow()
 
-        fun start(context: Context) {
+        private fun safeStartForegroundService(context: Context, action: String) {
             val intent = Intent(context, DriveTrackerService::class.java).apply {
-                action = ACTION_START_TRACKING
+                this.action = action
             }
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                ContextCompat.startForegroundService(context, intent)
+            }.onFailure {
+                DiagnosticsLog.record(
+                    context,
+                    "SERVICE_ERROR",
+                    "startFGS($action): ${it::class.java.simpleName}: ${it.message}"
+                )
+            }
+        }
+
+        fun start(context: Context) {
+            safeStartForegroundService(context, ACTION_START_TRACKING)
         }
 
         fun startAwaitingAndroidAuto(context: Context) {
-            val intent = Intent(context, DriveTrackerService::class.java).apply {
-                action = ACTION_START_AWAITING_ANDROID_AUTO
-            }
-            ContextCompat.startForegroundService(context, intent)
+            safeStartForegroundService(context, ACTION_START_AWAITING_ANDROID_AUTO)
         }
 
         fun syncAndroidAutoState(context: Context) {
-            val intent = Intent(context, DriveTrackerService::class.java).apply {
-                action = ACTION_SYNC_ANDROID_AUTO
-            }
-            ContextCompat.startForegroundService(context, intent)
+            safeStartForegroundService(context, ACTION_SYNC_ANDROID_AUTO)
         }
 
         fun stop(context: Context) {
+            if (!isServiceActive) {
+                DiagnosticsLog.record(context, "STOP_SKIPPED", "Service not active")
+                return
+            }
             val intent = Intent(context, DriveTrackerService::class.java).apply {
                 action = ACTION_STOP_TRACKING
             }
-            context.startService(intent)
+            runCatching {
+                context.startService(intent)
+            }.onFailure {
+                DiagnosticsLog.record(
+                    context,
+                    "SERVICE_ERROR",
+                    "stop: ${it::class.java.simpleName}: ${it.message}"
+                )
+            }
         }
     }
 }
