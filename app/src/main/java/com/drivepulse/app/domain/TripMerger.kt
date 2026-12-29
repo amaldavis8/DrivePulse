@@ -91,6 +91,17 @@ object TripMerger {
         val fallbackName = resolvedTripName?.takeIf { it.isNotBlank() }
             ?: first.tripName.ifBlank { TripNameResolver.timeOfDayLabel(first.startTimeMillis) }
 
+        val startTrip = if (first.startLat != null && first.startLng != null) {
+            first
+        } else {
+            ordered.firstOrNull { it.startLat != null && it.startLng != null } ?: first
+        }
+        val endTrip = if (last.endLat != null && last.endLng != null) {
+            last
+        } else {
+            ordered.lastOrNull { it.endLat != null && it.endLng != null } ?: last
+        }
+
         return DriveSession(
             id = first.id,
             startTimeMillis = first.startTimeMillis,
@@ -107,10 +118,10 @@ object TripMerger {
             movingSeconds = totalMovingSec,
             stoppedSeconds = totalStoppedSec,
             journeyId = first.journeyId ?: ordered.firstNotNullOfOrNull { it.journeyId },
-            startLat = first.startLat,
-            startLng = first.startLng,
-            endLat = last.endLat ?: ordered.lastOrNull { it.endLat != null }?.endLat,
-            endLng = last.endLng ?: ordered.lastOrNull { it.endLng != null }?.endLng,
+            startLat = startTrip.startLat,
+            startLng = startTrip.startLng,
+            endLat = endTrip.endLat,
+            endLng = endTrip.endLng,
             note = combinedNote,
             stopCount = totalStopCount,
             longestStopSeconds = maxLongestStopSec

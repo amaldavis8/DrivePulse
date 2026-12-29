@@ -192,4 +192,48 @@ class TripMergerTest {
         assertEquals("Original note", merged.note)
         assertEquals("Punkunnam → Thrissur", merged.tripName)
     }
+
+    @Test
+    fun mergePitStopPreservesStartCoordsAndUsesNewEndCoords() {
+        val t0 = 1_765_000_000_000L
+        // Leg 1: Perakam -> Pavaratty (7.3 km)
+        val leg1 = baseTrip(
+            id = 21L,
+            startMillis = t0,
+            endMillis = t0 + 900_000L,
+            distanceKm = 7.3f,
+            tripName = "Perakam → Pavaratty",
+            startLat = 10.5812,
+            startLng = 76.0915,
+            endLat = 10.5621,
+            endLng = 76.1032
+        )
+        // Leg 2: Pavaratty -> Chitilappilly (2.5 km)
+        val leg2 = baseTrip(
+            id = 22L,
+            startMillis = leg1.endTimeMillis + 180_000L,
+            endMillis = leg1.endTimeMillis + 600_000L,
+            distanceKm = 2.5f,
+            tripName = "Pavaratty → Chitilappilly",
+            startLat = 10.5622,
+            startLng = 76.1034,
+            endLat = 10.5561,
+            endLng = 76.1612
+        )
+
+        assertTrue(TripMerger.shouldAutoMerge(leg1, leg2))
+        val merged = TripMerger.mergePitStop(leg1, leg2, "Perakam → Chitilappilly")
+        assertEquals(9.8f, merged.distanceKm, 0.001f)
+        assertEquals(leg1.startLat!!, merged.startLat!!, 0.00001)
+        assertEquals(leg1.startLng!!, merged.startLng!!, 0.00001)
+        assertEquals(leg2.endLat!!, merged.endLat!!, 0.00001)
+        assertEquals(leg2.endLng!!, merged.endLng!!, 0.00001)
+        assertEquals("Perakam → Chitilappilly", merged.tripName)
+
+        // If leg 2 lacks end coordinates, fall back cleanly to leg 1's paired end coordinates
+        val leg2MissingEnd = leg2.copy(endLat = null, endLng = null)
+        val mergedFallback = TripMerger.mergePitStop(leg1, leg2MissingEnd, "Perakam → Pavaratty")
+        assertEquals(leg1.endLat!!, mergedFallback.endLat!!, 0.00001)
+        assertEquals(leg1.endLng!!, mergedFallback.endLng!!, 0.00001)
+    }
 }

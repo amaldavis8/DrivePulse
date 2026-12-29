@@ -11,6 +11,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.coroutines.resume
 
+data class ResolvedTripName(
+    val tripName: String,
+    val startPlace: String?,
+    val endPlace: String?
+)
+
 object TripNameResolver {
 
     suspend fun resolveTripName(
@@ -20,7 +26,23 @@ object TripNameResolver {
         endLat: Double?,
         endLng: Double?,
         startTimeMillis: Long
-    ): String {
+    ): String = resolveTripNameWithPlaces(
+        context = context,
+        startLat = startLat,
+        startLng = startLng,
+        endLat = endLat,
+        endLng = endLng,
+        startTimeMillis = startTimeMillis
+    ).tripName
+
+    suspend fun resolveTripNameWithPlaces(
+        context: Context,
+        startLat: Double?,
+        startLng: Double?,
+        endLat: Double?,
+        endLng: Double?,
+        startTimeMillis: Long
+    ): ResolvedTripName {
         val startPlace = if (startLat != null && startLng != null) {
             reverseGeocodePlace(context, startLat, startLng)
         } else {
@@ -31,7 +53,11 @@ object TripNameResolver {
         } else {
             null
         }
-        return formatTripName(startPlace, endPlace, startTimeMillis)
+        return ResolvedTripName(
+            tripName = formatTripName(startPlace, endPlace, startTimeMillis),
+            startPlace = startPlace,
+            endPlace = endPlace
+        )
     }
 
     fun formatTripName(

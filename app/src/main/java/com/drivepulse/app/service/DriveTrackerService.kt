@@ -30,6 +30,7 @@ import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.domain.MotionClassifier
 import com.drivepulse.app.domain.MotionEventType
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TelemetryFilters
 import com.drivepulse.app.domain.TripMerger
 import com.drivepulse.app.domain.TripNameResolver
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -84,6 +85,8 @@ class DriveTrackerService : Service() {
     private var startTimeMillis = 0L
     private var firstLocation: Location? = null
     private var lastLocation: Location? = null
+    private var lastAcceptedDistanceLocation: Location? = null
+    private var lastAcceptedDistanceTimeMs = 0L
     private var lastSpeedMps: Float? = null
     private var lastLocationTimeMs = 0L
 
@@ -107,6 +110,45 @@ class DriveTrackerService : Service() {
 
     private var lastHarshEventTimestamp = 0L
     private var lastDistractionTimestamp = 0L
+    private var hasPendingUnlock = false
+    private var pendingUnlockTimestampMs = 0L
+    private var pendingUnlockSpeedKmh = 0f
+    private var pendingUnlockLat: Double? = null
+    private var pendingUnlockLng: Double? = null
+
+    private val pendingUnlockRunnable = Runnable {
+        hasPendingUnlock = false
+        val verifyNow = System.currentTimeMillis()
+        val stillFreshAndMoving = TelemetryFilters.isScreenUnlockFreshAndMoving(
+            isTracking = isTracking && !isSaving,
+            nowMillis = verifyNow,
+            lastLocationTimeMillis = lastLocationTimeMs,
+            currentSpeedKmh = currentSpeedKmh,
+            speedThresholdKmh = DISTRACTION_SPEED_THRESHOLD_KMH
+        )
+        if (stillFreshAndMoving && (verifyNow - lastDistractionTimestamp) >= EVENT_DEBOUNCE_MS) {
+            screenDistractionCount++
+            lastDistractionTimestamp = verifyNow
+            recordedEvents += DriveEvent(
+                sessionId = 0L,
+                timestampMillis = pendingUnlockTimestampMs,
+                eventType = "SCREEN_UNLOCK",
+                speedBeforeKmh = pendingUnlockSpeedKmh,
+                speedAfterKmh = currentSpeedKmh,
+                deltaMps2 = 0f,
+                latitude = lastLocation?.latitude ?: pendingUnlockLat,
+                longitude = lastLocation?.longitude ?: pendingUnlockLng
+            )
+            publishTelemetry()
+        } else {
+            val ageMs = if (lastLocationTimeMs > 0L) verifyNow - lastLocationTimeMs else -1L
+            DiagnosticsLog.record(
+                this,
+                "UNLOCK_IGNORED",
+                String.format(Locale.US, "speed=%.1fkm/h age=%dms tracking=%b", currentSpeedKmh, ageMs, isTracking)
+            )
+        }
+    }
 
     private val androidAutoTimeoutRunnable = Runnable {
         if (awaitingAndroidAuto && !androidAutoVerified) {
@@ -150,22 +192,27 @@ class DriveTrackerService : Service() {
             val action = intent?.action ?: return
             if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
                 val now = System.currentTimeMillis()
-                if (currentSpeedKmh > DISTRACTION_SPEED_THRESHOLD_KMH &&
+                val freshAndMoving = TelemetryFilters.isScreenUnlockFreshAndMoving(
+                    isTracking = isTracking && !isSaving,
+                    nowMillis = now,
+                    lastLocationTimeMillis = lastLocationTimeMs,
+                    currentSpeedKmh = currentSpeedKmh,
+                    speedThresholdKmh = DISTRACTION_SPEED_THRESHOLD_KMH
+                )
+                if (freshAndMoving &&
+                    !hasPendingUnlock &&
                     (now - lastDistractionTimestamp) >= EVENT_DEBOUNCE_MS
                 ) {
-                    screenDistractionCount++
-                    lastDistractionTimestamp = now
-                    recordedEvents += DriveEvent(
-                        sessionId = 0L,
-                        timestampMillis = now,
-                        eventType = "SCREEN_UNLOCK",
-                        speedBeforeKmh = currentSpeedKmh,
-                        speedAfterKmh = currentSpeedKmh,
-                        deltaMps2 = 0f,
-                        latitude = lastLocation?.latitude,
-                        longitude = lastLocation?.longitude
+                    hasPendingUnlock = true
+                    pendingUnlockTimestampMs = now
+                    pendingUnlockSpeedKmh = currentSpeedKmh
+                    pendingUnlockLat = lastLocation?.latitude
+                    pendingUnlockLng = lastLocation?.longitude
+                    mainHandler.removeCallbacks(pendingUnlockRunnable)
+                    mainHandler.postDelayed(
+                        pendingUnlockRunnable,
+                        TelemetryFilters.SCREEN_UNLOCK_CONFIRM_DELAY_MS
                     )
-                    publishTelemetry()
                 }
             }
         }
@@ -278,6 +325,8 @@ class DriveTrackerService : Service() {
         startTimeMillis = System.currentTimeMillis()
         firstLocation = null
         lastLocation = null
+        lastAcceptedDistanceLocation = null
+        lastAcceptedDistanceTimeMs = 0L
         lastSpeedMps = null
         lastLocationTimeMs = 0L
         totalDistanceMeters = 0f
@@ -298,6 +347,7 @@ class DriveTrackerService : Service() {
         recordedEvents.clear()
         lastHarshEventTimestamp = 0L
         lastDistractionTimestamp = 0L
+        cancelPendingUnlock()
 
         promoteToForeground("Monitoring GPS speed, traffic time, and events locally.")
         DiagnosticsLog.record(this, "TRACKING_STARTED", source)
@@ -354,25 +404,35 @@ class DriveTrackerService : Service() {
         val nowMs = System.currentTimeMillis()
         val accuracy = if (location.hasAccuracy()) location.accuracy else 999f
 
-        if (firstLocation == null && accuracy <= 50f) {
+        if (accuracy > TelemetryFilters.MAX_DISTANCE_ACCURACY_METERS) {
+            return
+        }
+
+        if (firstLocation == null) {
             firstLocation = location
         }
 
-        lastLocation?.let { prev ->
-            if (accuracy <= MotionClassifier.MAX_GPS_ACCURACY_METERS) {
-                val results = FloatArray(1)
-                Location.distanceBetween(
-                    prev.latitude,
-                    prev.longitude,
-                    location.latitude,
-                    location.longitude,
-                    results
-                )
-                if (results[0] >= 1.5f) {
-                    totalDistanceMeters += results[0]
-                }
+        val prevDistLoc = lastAcceptedDistanceLocation
+        if (prevDistLoc == null) {
+            lastAcceptedDistanceLocation = location
+            lastAcceptedDistanceTimeMs = nowMs
+        } else {
+            val results = FloatArray(1)
+            Location.distanceBetween(
+                prevDistLoc.latitude,
+                prevDistLoc.longitude,
+                location.latitude,
+                location.longitude,
+                results
+            )
+            val dtSecDist = (nowMs - lastAcceptedDistanceTimeMs) / 1000f
+            if (TelemetryFilters.shouldAcceptDistanceStep(results[0], dtSecDist, accuracy)) {
+                totalDistanceMeters += results[0]
+                lastAcceptedDistanceLocation = location
+                lastAcceptedDistanceTimeMs = nowMs
             }
         }
+        // Always track the latest valid GPS fix (<= 50m) so endLat/endLng reflect true arrival.
         lastLocation = location
 
         val speedMps = if (location.hasSpeed()) location.speed else 0f
@@ -460,6 +520,7 @@ class DriveTrackerService : Service() {
         awaitingAndroidAuto = false
         isTracking = false
         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
+        cancelPendingUnlock()
         tearDownListeners()
         _telemetryState.value = LiveTelemetryState()
         DiagnosticsLog.record(this, "ABORTED", reason)
@@ -483,6 +544,7 @@ class DriveTrackerService : Service() {
         awaitingAndroidAuto = false
         isSaving = true
         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
+        cancelPendingUnlock()
         tearDownListeners()
 
         val distanceKm = ((totalDistanceMeters / 1000f) * 10f).roundToInt() / 10f
@@ -558,8 +620,11 @@ class DriveTrackerService : Service() {
                 var targetTripId = 0L
                 var geoStartLat = startLat
                 var geoStartLng = startLng
+                var geoEndLat = endLat
+                var geoEndLng = endLng
                 var geoStartTime = tripStartMillis
                 var savedName = fallbackName
+                var wasMerged = false
 
                 withContext(NonCancellable) {
                     val activeJourneyId = app.preferences.getActiveJourneyId()
@@ -594,39 +659,65 @@ class DriveTrackerService : Service() {
                         val merged = TripMerger.mergePitStop(prevTrip, session, initialMergedName)
                         app.repository.saveMergedTripWithNewEvents(merged, eventsSnapshot)
                         targetTripId = merged.id
-                        geoStartLat = prevTrip.startLat
-                        geoStartLng = prevTrip.startLng
-                        geoStartTime = prevTrip.startTimeMillis
+                        geoStartLat = merged.startLat
+                        geoStartLng = merged.startLng
+                        geoEndLat = merged.endLat
+                        geoEndLng = merged.endLng
+                        geoStartTime = merged.startTimeMillis
                         savedName = initialMergedName
+                        wasMerged = true
                         DiagnosticsLog.record(
                             appContext,
                             "AUTO_MERGED",
-                            String.format(Locale.US, "id=%d dist=%.1fkm", merged.id, merged.distanceKm)
+                            String.format(
+                                Locale.US,
+                                "id=%d %.1f+%.1f=%.1fkm (%s->%s)",
+                                merged.id,
+                                prevTrip.distanceKm,
+                                session.distanceKm,
+                                merged.distanceKm,
+                                TelemetryFilters.formatCoordPair(merged.startLat, merged.startLng),
+                                TelemetryFilters.formatCoordPair(merged.endLat, merged.endLng)
+                            )
                         )
                     } else {
                         targetTripId = app.repository.saveTripWithEvents(session, eventsSnapshot)
                         DiagnosticsLog.record(
                             appContext,
                             "SAVED_TRIP",
-                            String.format(Locale.US, "id=%d %.1fkm \"%s\"", targetTripId, distanceKm, fallbackName)
+                            String.format(
+                                Locale.US,
+                                "id=%d %.1fkm (%s->%s) \"%s\"",
+                                targetTripId,
+                                distanceKm,
+                                TelemetryFilters.formatCoordPair(session.startLat, session.startLng),
+                                TelemetryFilters.formatCoordPair(session.endLat, session.endLng),
+                                fallbackName
+                            )
                         )
                     }
                 }
 
-                // 2) GEOCODE AFTER SAVE: resolve locality name and update only tripName.
-                val resolvedName = TripNameResolver.resolveTripName(
+                // 2) GEOCODE AFTER SAVE: resolve locality names from the persisted start/end coords.
+                val resolved = TripNameResolver.resolveTripNameWithPlaces(
                     context = appContext,
                     startLat = geoStartLat,
                     startLng = geoStartLng,
-                    endLat = endLat,
-                    endLng = endLng,
+                    endLat = geoEndLat,
+                    endLng = geoEndLng,
                     startTimeMillis = geoStartTime
                 )
-                if (targetTripId > 0L && resolvedName.isNotBlank() && resolvedName != savedName) {
+                if (targetTripId > 0L && resolved.tripName.isNotBlank() && resolved.tripName != savedName) {
                     withContext(NonCancellable) {
-                        app.repository.updateTripName(targetTripId, resolvedName)
+                        app.repository.updateTripName(targetTripId, resolved.tripName)
                     }
-                    DiagnosticsLog.record(appContext, "GEOCODED", "id=$targetTripId \"$resolvedName\"")
+                }
+                if (targetTripId > 0L && (wasMerged || resolved.tripName != savedName)) {
+                    DiagnosticsLog.record(
+                        appContext,
+                        "GEOCODED",
+                        "id=$targetTripId \"${resolved.tripName}\" (s=${resolved.startPlace ?: "null"} e=${resolved.endPlace ?: "null"})"
+                    )
                 }
             } catch (t: Throwable) {
                 DiagnosticsLog.record(
@@ -648,7 +739,13 @@ class DriveTrackerService : Service() {
         }
     }
 
+    private fun cancelPendingUnlock() {
+        hasPendingUnlock = false
+        mainHandler.removeCallbacks(pendingUnlockRunnable)
+    }
+
     private fun tearDownListeners() {
+        cancelPendingUnlock()
         runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
         runCatching { unregisterReceiver(screenReceiver) }
     }
@@ -715,6 +812,7 @@ class DriveTrackerService : Service() {
     override fun onDestroy() {
         isServiceActive = false
         mainHandler.removeCallbacks(androidAutoTimeoutRunnable)
+        cancelPendingUnlock()
         runCatching { carConnection?.type?.removeObserver(carConnectionObserver) }
 
         if (isTracking && !isSaving) {
