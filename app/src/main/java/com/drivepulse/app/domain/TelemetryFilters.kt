@@ -1,10 +1,12 @@
 package com.drivepulse.app.domain
 
+import com.drivepulse.app.data.local.DriveEvent
+import com.drivepulse.app.data.local.DriveSession
 import java.util.Locale
 
 /**
  * Pure, unit-testable telemetry gating helpers for distance accumulation,
- * screen-unlock distraction freshness checks, and compact diagnostics formatting.
+ * screen-unlock distraction checks, moving average speed, and diagnostics formatting.
  */
 object TelemetryFilters {
 
@@ -21,7 +23,16 @@ object TelemetryFilters {
     const val GPS_FRESHNESS_MAX_AGE_MS = 3_000L
 
     /** Confirmation window before recording a screen-unlock distraction. */
-    const val SCREEN_UNLOCK_CONFIRM_DELAY_MS = 2_000L
+    const val SCREEN_UNLOCK_CONFIRM_DELAY_MS = 3_000L
+
+    /** Minimum physical displacement (meters) during the confirmation window. */
+    const val SCREEN_UNLOCK_MIN_DISPLACEMENT_METERS = 15.0f
+
+    /** Final end-of-trip grace window where screen unlocks are ignored (parking/unplugging). */
+    const val SCREEN_UNLOCK_END_GRACE_MS = 15_000L
+
+    /** Minimum speed (km/h) for a GPS sample to count toward moving average speed. */
+    const val MOVING_AVG_SPEED_MIN_KMH = 5.0f
 
     /**
      * Returns true if a distance step between the last accepted distance fix and a new GPS fix
@@ -55,6 +66,40 @@ object TelemetryFilters {
         val gpsAgeMs = nowMillis - lastLocationTimeMillis
         if (gpsAgeMs < 0L || gpsAgeMs > GPS_FRESHNESS_MAX_AGE_MS) return false
         return currentSpeedKmh > speedThresholdKmh
+    }
+
+    /** Returns true when the vehicle physically moved at least [SCREEN_UNLOCK_MIN_DISPLACEMENT_METERS]. */
+    fun hasSufficientUnlockDisplacement(displacementMeters: Float): Boolean =
+        displacementMeters >= SCREEN_UNLOCK_MIN_DISPLACEMENT_METERS
+
+    /**
+     * Removes any `SCREEN_UNLOCK` events recorded within the final [graceWindowMs] of the trip
+     * so unlocking the phone right as you park never counts as a driving distraction.
+     */
+    fun filterEndOfTripGraceUnlocks(
+        events: List<DriveEvent>,
+        endTimeMillis: Long,
+        graceWindowMs: Long = SCREEN_UNLOCK_END_GRACE_MS
+    ): List<DriveEvent> {
+        val cutoff = endTimeMillis - graceWindowMs
+        return events.filterNot { ev ->
+            ev.eventType == "SCREEN_UNLOCK" && ev.timestampMillis >= cutoff
+        }
+    }
+
+    /**
+     * Computes aggregate moving average speed across [trips], weighted by each trip's
+     * `movingSeconds` when available (falls back to simple average for legacy rows).
+     */
+    fun computeWeightedMovingAvgSpeed(trips: List<DriveSession>): Float {
+        if (trips.isEmpty()) return 0f
+        val withMoving = trips.filter { it.movingSeconds > 0 && it.avgSpeedKmh > 0f }
+        return if (withMoving.isNotEmpty()) {
+            val totalMoving = withMoving.sumOf { it.movingSeconds.toDouble() }
+            (withMoving.sumOf { it.avgSpeedKmh.toDouble() * it.movingSeconds } / totalMoving).toFloat()
+        } else {
+            trips.map { it.avgSpeedKmh.toDouble() }.average().toFloat()
+        }
     }
 
     /** Formats a coordinate pair rounded to 2 decimal places for offline diagnostics logs. */

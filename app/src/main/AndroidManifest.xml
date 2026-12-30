@@ -20,6 +20,9 @@
     <!-- Activity recognition for driving state awareness -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
+    <!-- Optional end-of-trip reverse geocoding via OpenStreetMap Nominatim (app remains 100% offline-capable) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".DrivePulseApp"
         android:allowBackup="true"

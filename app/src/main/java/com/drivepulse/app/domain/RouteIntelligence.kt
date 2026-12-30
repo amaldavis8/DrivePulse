@@ -40,7 +40,7 @@ object RouteIntelligence {
 
         val avgDuration = matches.map { it.durationMinutes }.average().roundToInt()
         val avgStoppedMin = matches.map { it.stoppedSeconds / 60.0 }.average().roundToInt()
-        val avgSpeed = matches.map { it.avgSpeedKmh.toDouble() }.average().toFloat()
+        val avgSpeed = TelemetryFilters.computeWeightedMovingAvgSpeed(matches)
         val avgScore = matches.map { it.safetyScore }.average().roundToInt()
 
         return RouteComparison(

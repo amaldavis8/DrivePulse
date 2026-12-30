@@ -189,11 +189,7 @@ class DashboardViewModel(
 
         val totalDistance = filteredTrips.sumOf { it.distanceKm.toDouble() }.toFloat()
         val totalMinutes = filteredTrips.sumOf { it.durationMinutes }
-        val avgSpeed = if (filteredTrips.isNotEmpty()) {
-            filteredTrips.map { it.avgSpeedKmh.toDouble() }.average().toFloat()
-        } else {
-            0f
-        }
+        val avgSpeed = com.drivepulse.app.domain.TelemetryFilters.computeWeightedMovingAvgSpeed(filteredTrips)
         val longestTrip = filteredTrips.maxByOrNull { it.distanceKm }
 
         val harshBrakes = filteredTrips.sumOf { it.harshBrakeCount }
@@ -274,11 +270,7 @@ class DashboardViewModel(
         val totalMin = legs.sumOf { it.durationMinutes }
         val totalMoving = legs.sumOf { it.movingSeconds }
         val totalStopped = legs.sumOf { it.stoppedSeconds }
-        val avgSpd = if (legs.isNotEmpty()) {
-            legs.map { it.avgSpeedKmh.toDouble() }.average().toFloat()
-        } else {
-            0f
-        }
+        val avgSpd = com.drivepulse.app.domain.TelemetryFilters.computeWeightedMovingAvgSpeed(legs)
         val topSpd = legs.maxOfOrNull { it.topSpeedKmh } ?: 0f
         val combinedScore = SafetyScoreCalculator.calculate(
             distanceKm = totalDist,

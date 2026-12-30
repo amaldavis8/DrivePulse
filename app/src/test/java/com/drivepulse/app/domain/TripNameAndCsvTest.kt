@@ -135,4 +135,77 @@ class TripNameAndCsvTest {
         )
         assertEquals("Wed, Dec 23 • 5:18 pm", single)
     }
+
+    @Test
+    fun parsesNominatimAddressAndNeverUsesRoad() {
+        val suburbJson = """
+            {
+              "address": {
+                "road": "Shoranur Road",
+                "suburb": "Patturaikkal",
+                "city": "Thrissur",
+                "county": "Thrissur",
+                "state": "Kerala"
+              }
+            }
+        """.trimIndent()
+        assertEquals("Patturaikkal", TripNameResolver.parseNominatimPlaceName(suburbJson))
+
+        val neighbourhoodJson = """
+            {
+              "address": {
+                "road": "Guruvayur Road",
+                "neighbourhood": "Amalanagar",
+                "suburb": "Puzhakkal",
+                "city": "Thrissur"
+              }
+            }
+        """.trimIndent()
+        assertEquals("Amalanagar", TripNameResolver.parseNominatimPlaceName(neighbourhoodJson))
+
+        val villageJson = """
+            {
+              "address": {
+                "road": "State Highway 22",
+                "village": "Chitilappilly",
+                "county": "Thrissur",
+                "state": "Kerala"
+              }
+            }
+        """.trimIndent()
+        assertEquals("Chitilappilly", TripNameResolver.parseNominatimPlaceName(villageJson))
+
+        // Road-only response must return null (never emit bogus road names)
+        val roadOnlyJson = """{ "address": { "road": "Shoranur Road" } }"""
+        assertEquals(null, TripNameResolver.parseNominatimPlaceName(roadOnlyJson))
+        assertEquals(null, TripNameResolver.parseNominatimPlaceName("{not json"))
+    }
+
+    @Test
+    fun androidFallbackDropsSubLocality() {
+        assertEquals(
+            "Thrissur",
+            TripNameResolver.selectAndroidFallbackPlace(
+                locality = "Thrissur",
+                subAdminArea = "Thrissur District",
+                adminArea = "Kerala"
+            )
+        )
+        assertEquals(
+            "Thrissur District",
+            TripNameResolver.selectAndroidFallbackPlace(
+                locality = null,
+                subAdminArea = "Thrissur District",
+                adminArea = "Kerala"
+            )
+        )
+        assertEquals(
+            "Kerala",
+            TripNameResolver.selectAndroidFallbackPlace(
+                locality = "",
+                subAdminArea = " ",
+                adminArea = "Kerala"
+            )
+        )
+    }
 }

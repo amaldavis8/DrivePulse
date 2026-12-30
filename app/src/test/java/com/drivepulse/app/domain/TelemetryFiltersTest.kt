@@ -148,4 +148,53 @@ class TelemetryFiltersTest {
         assertEquals("null", TelemetryFilters.formatCoordPair(null, 76.1612))
         assertEquals("null", TelemetryFilters.formatCoordPair(10.5561, null))
     }
+
+    @Test
+    fun unlockDisplacementAndEndOfTripGraceFilterWork() {
+        assertFalse(TelemetryFilters.hasSufficientUnlockDisplacement(14.9f))
+        assertTrue(TelemetryFilters.hasSufficientUnlockDisplacement(15.0f))
+        assertTrue(TelemetryFilters.hasSufficientUnlockDisplacement(28.5f))
+
+        val endTime = 1_765_001_000_000L
+        val events = listOf(
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 1L, sessionId = 1L, timestampMillis = endTime - 20_000L,
+                eventType = "SCREEN_UNLOCK", speedBeforeKmh = 35f, speedAfterKmh = 34f
+            ),
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 2L, sessionId = 1L, timestampMillis = endTime - 15_000L,
+                eventType = "SCREEN_UNLOCK", speedBeforeKmh = 18f, speedAfterKmh = 17f
+            ),
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 3L, sessionId = 1L, timestampMillis = endTime - 4_000L,
+                eventType = "SCREEN_UNLOCK", speedBeforeKmh = 16f, speedAfterKmh = 16f
+            ),
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 4L, sessionId = 1L, timestampMillis = endTime - 3_000L,
+                eventType = "HARSH_BRAKE", speedBeforeKmh = 30f, speedAfterKmh = 8f, deltaMps2 = -3.6f
+            )
+        )
+
+        val filtered = TelemetryFilters.filterEndOfTripGraceUnlocks(events, endTime)
+        assertEquals(listOf(1L, 4L), filtered.map { it.id })
+    }
+
+    @Test
+    fun computeWeightedMovingAvgSpeedWeightsByMovingSeconds() {
+        val highway = com.drivepulse.app.data.local.DriveSession(
+            id = 1L, startTimeMillis = 0L, endTimeMillis = 2_400_000L, durationMinutes = 40,
+            distanceKm = 40f, topSpeedKmh = 80f, avgSpeedKmh = 60f,
+            harshBrakeCount = 0, rapidAccelerationCount = 0, screenDistractionCount = 0,
+            safetyScore = 100, movingSeconds = 2_400, stoppedSeconds = 0
+        )
+        val errand = highway.copy(
+            id = 2L, durationMinutes = 10, distanceKm = 1f, avgSpeedKmh = 15f,
+            movingSeconds = 240, stoppedSeconds = 360
+        )
+
+        val weighted = TelemetryFilters.computeWeightedMovingAvgSpeed(listOf(highway, errand))
+        // (60 * 2400 + 15 * 240) / 2640 = 147600 / 2640 = 55.909...
+        assertEquals(55.9f, weighted, 0.05f)
+        assertEquals(0f, TelemetryFilters.computeWeightedMovingAvgSpeed(emptyList()), 0.001f)
+    }
 }
