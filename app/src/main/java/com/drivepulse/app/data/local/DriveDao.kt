@@ -127,4 +127,17 @@ interface DriveDao {
 
     @Query("DELETE FROM journeys WHERE id = :journeyId")
     suspend fun deleteJourneyById(journeyId: Long)
+
+    // Saved Places (custom geofenced labels checked before Nominatim/Geocoder)
+    @Query("SELECT * FROM saved_places ORDER BY name COLLATE NOCASE ASC")
+    fun observeSavedPlaces(): Flow<List<SavedPlace>>
+
+    @Query("SELECT * FROM saved_places ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAllSavedPlaces(): List<SavedPlace>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavedPlace(place: SavedPlace): Long
+
+    @Delete
+    suspend fun deleteSavedPlace(place: SavedPlace)
 }

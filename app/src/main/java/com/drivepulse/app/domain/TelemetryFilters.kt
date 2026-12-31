@@ -102,6 +102,46 @@ object TelemetryFilters {
         }
     }
 
+    /**
+     * Formats trip/journey durations: `< 60 min` uses `17m` (compact) or `17 min`;
+     * `>= 60 min` always renders as `Xh Ym` (e.g., `300` -> `5h 0m`, `89` -> `1h 29m`).
+     */
+    fun formatDurationMinutes(minutes: Int, compact: Boolean = true): String {
+        val safeMinutes = minutes.coerceAtLeast(0)
+        return if (safeMinutes >= 60) {
+            val hrs = safeMinutes / 60
+            val rem = safeMinutes % 60
+            "${hrs}h ${rem}m"
+        } else if (compact) {
+            "${safeMinutes}m"
+        } else {
+            "$safeMinutes min"
+        }
+    }
+
+    /**
+     * Formats a Journey date range; collapses same-day journeys to a single date (e.g. `Dec 26`)
+     * instead of `Dec 26 – Dec 26`.
+     */
+    fun formatJourneyDateRange(
+        startMillis: Long,
+        endMillis: Long,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val startCal = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = startMillis }
+        val endCal = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = endMillis }
+        val fmt = java.text.SimpleDateFormat("MMM d", locale).apply { this.timeZone = timeZone }
+        val startLabel = fmt.format(java.util.Date(startMillis))
+        val sameDay = startCal.get(java.util.Calendar.YEAR) == endCal.get(java.util.Calendar.YEAR) &&
+            startCal.get(java.util.Calendar.DAY_OF_YEAR) == endCal.get(java.util.Calendar.DAY_OF_YEAR)
+        return if (sameDay) {
+            startLabel
+        } else {
+            "$startLabel – ${fmt.format(java.util.Date(endMillis))}"
+        }
+    }
+
     /** Formats a coordinate pair rounded to 2 decimal places for offline diagnostics logs. */
     fun formatCoordPair(lat: Double?, lng: Double?): String {
         return if (lat != null && lng != null) {

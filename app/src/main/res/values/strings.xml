@@ -3,4 +3,6 @@
     <string name="tracking_channel_name">Trip Tracking</string>
     <string name="tracking_channel_description">Persistent notification while DrivePulse records your trip.</string>
     <string name="tracking_notification_title">DrivePulse: Trip in progress...</string>
+    <string name="summary_channel_name">Trip Summaries</string>
+    <string name="summary_channel_description">Optional summary notification after each completed drive.</string>
 </resources>

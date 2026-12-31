@@ -14,8 +14,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 @Database(
-    entities = [DriveSession::class, Journey::class, DriveEvent::class],
-    version = 5,
+    entities = [DriveSession::class, Journey::class, DriveEvent::class, SavedPlace::class],
+    version = 6,
     exportSchema = false
 )
 abstract class DrivePulseDatabase : RoomDatabase() {
@@ -86,6 +86,22 @@ abstract class DrivePulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_places (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        latitude REAL NOT NULL,
+                        longitude REAL NOT NULL,
+                        radiusMeters REAL NOT NULL DEFAULT 300.0
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): DrivePulseDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -93,7 +109,13 @@ abstract class DrivePulseDatabase : RoomDatabase() {
                     DrivePulseDatabase::class.java,
                     "drivepulse_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .addCallback(SeedCallback())
                     .build()
                 INSTANCE = instance

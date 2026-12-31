@@ -197,4 +197,40 @@ class TelemetryFiltersTest {
         assertEquals(55.9f, weighted, 0.05f)
         assertEquals(0f, TelemetryFilters.computeWeightedMovingAvgSpeed(emptyList()), 0.001f)
     }
+
+    @Test
+    fun formatsDurationsOverAnHourAsHoursAndMinutes() {
+        assertEquals("0m", TelemetryFilters.formatDurationMinutes(0, compact = true))
+        assertEquals("17m", TelemetryFilters.formatDurationMinutes(17, compact = true))
+        assertEquals("17 min", TelemetryFilters.formatDurationMinutes(17, compact = false))
+        assertEquals("1h 0m", TelemetryFilters.formatDurationMinutes(60, compact = true))
+        assertEquals("1h 29m", TelemetryFilters.formatDurationMinutes(89, compact = false))
+        assertEquals("5h 0m", TelemetryFilters.formatDurationMinutes(300, compact = true))
+    }
+
+    @Test
+    fun collapsesSameDayJourneyDateRange() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val dec26Morning = java.util.Calendar.getInstance(utc).apply {
+            set(2026, java.util.Calendar.DECEMBER, 26, 8, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dec26Evening = java.util.Calendar.getInstance(utc).apply {
+            set(2026, java.util.Calendar.DECEMBER, 26, 20, 30, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dec28Morning = java.util.Calendar.getInstance(utc).apply {
+            set(2026, java.util.Calendar.DECEMBER, 28, 9, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        assertEquals(
+            "Dec 26",
+            TelemetryFilters.formatJourneyDateRange(dec26Morning, dec26Evening, utc, java.util.Locale.US)
+        )
+        assertEquals(
+            "Dec 26 – Dec 28",
+            TelemetryFilters.formatJourneyDateRange(dec26Morning, dec28Morning, utc, java.util.Locale.US)
+        )
+    }
 }

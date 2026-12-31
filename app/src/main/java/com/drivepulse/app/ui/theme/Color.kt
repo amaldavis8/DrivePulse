@@ -36,6 +36,8 @@ val ScoreTextNeutral = Color(0xFFEAEAF2)
 val QuietMutedGrey = Color(0xFF7A7D99)
 val SageMint = Color(0xFF8ED1B2)
 val CoralMuted = Color(0xFFE07A8C)
+val ChampagneGold = Color(0xFFD4AF6A)
+val SwitchTrackActive = Color(0xFF4C3A7A)
 
 // Action buttons (rounded-rectangle dark slate, distinct from capsule filter pills)
 val ActionButtonFill = Color(0xFF1F2134)

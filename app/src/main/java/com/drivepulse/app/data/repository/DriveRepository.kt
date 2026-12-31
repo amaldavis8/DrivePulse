@@ -4,6 +4,7 @@ import com.drivepulse.app.data.local.DriveDao
 import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
+import com.drivepulse.app.data.local.SavedPlace
 import com.drivepulse.app.domain.BackupSerializer
 import com.drivepulse.app.domain.DrivePulseBackup
 import com.drivepulse.app.domain.RestoreResult
@@ -14,6 +15,14 @@ class DriveRepository(private val driveDao: DriveDao) {
     fun observeAllTrips(): Flow<List<DriveSession>> = driveDao.getAllTrips()
 
     fun observeAllJourneys(): Flow<List<Journey>> = driveDao.observeAllJourneys()
+
+    fun observeSavedPlaces(): Flow<List<SavedPlace>> = driveDao.observeSavedPlaces()
+
+    suspend fun getAllSavedPlaces(): List<SavedPlace> = driveDao.getAllSavedPlaces()
+
+    suspend fun insertSavedPlace(place: SavedPlace): Long = driveDao.insertSavedPlace(place)
+
+    suspend fun deleteSavedPlace(place: SavedPlace) = driveDao.deleteSavedPlace(place)
 
     fun observeEventsForSession(sessionId: Long): Flow<List<DriveEvent>> =
         driveDao.observeEventsForSession(sessionId)
@@ -43,14 +52,21 @@ class DriveRepository(private val driveDao: DriveDao) {
             exportedAtMillis = System.currentTimeMillis(),
             journeys = driveDao.getAllJourneysOnce(),
             trips = driveDao.getAllTripsOnce(),
-            events = driveDao.getAllEventsOnce()
+            events = driveDao.getAllEventsOnce(),
+            savedPlaces = driveDao.getAllSavedPlaces()
         )
     }
 
     suspend fun restoreFullBackup(backup: DrivePulseBackup): RestoreResult {
         val existingJourneys = driveDao.getAllJourneysOnce()
         val existingTrips = driveDao.getAllTripsOnce()
-        val plan = BackupSerializer.planRestore(backup, existingJourneys, existingTrips)
+        val existingSavedPlaces = driveDao.getAllSavedPlaces()
+        val plan = BackupSerializer.planRestore(
+            backup = backup,
+            existingJourneys = existingJourneys,
+            existingTrips = existingTrips,
+            existingSavedPlaces = existingSavedPlaces
+        )
 
         val journeyIdMap = plan.reusedJourneyIdMap.toMutableMap()
         var journeysAdded = 0
@@ -83,11 +99,18 @@ class DriveRepository(private val driveDao: DriveDao) {
             }
         }
 
+        var savedPlacesAdded = 0
+        for (place in plan.newSavedPlaces) {
+            driveDao.insertSavedPlace(place.copy(id = 0L))
+            savedPlacesAdded++
+        }
+
         return RestoreResult(
             tripsAdded = tripsAdded,
             tripsSkipped = plan.skippedTripCount,
             journeysAdded = journeysAdded,
-            eventsAdded = eventsAdded
+            eventsAdded = eventsAdded,
+            savedPlacesAdded = savedPlacesAdded
         )
     }
 

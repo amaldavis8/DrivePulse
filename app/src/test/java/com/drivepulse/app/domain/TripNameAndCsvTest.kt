@@ -161,7 +161,18 @@ class TripNameAndCsvTest {
               }
             }
         """.trimIndent()
-        assertEquals("Amalanagar", TripNameResolver.parseNominatimPlaceName(neighbourhoodJson))
+        assertEquals("Puzhakkal", TripNameResolver.parseNominatimPlaceName(neighbourhoodJson))
+
+        val neighbourhoodFallbackJson = """
+            {
+              "address": {
+                "road": "Guruvayur Road",
+                "neighbourhood": "Amalanagar",
+                "county": "Thrissur"
+              }
+            }
+        """.trimIndent()
+        assertEquals("Amalanagar", TripNameResolver.parseNominatimPlaceName(neighbourhoodFallbackJson))
 
         val villageJson = """
             {
@@ -207,5 +218,54 @@ class TripNameAndCsvTest {
                 adminArea = "Kerala"
             )
         )
+    }
+
+    @Test
+    fun findsClosestSavedPlaceWithinRadius() {
+        val home = com.drivepulse.app.data.local.SavedPlace(
+            id = 1L,
+            name = "Chitilappilly",
+            latitude = 10.5561,
+            longitude = 76.1612,
+            radiusMeters = 300f
+        )
+        val temple = com.drivepulse.app.data.local.SavedPlace(
+            id = 2L,
+            name = "Amalanagar",
+            latitude = 10.5570,
+            longitude = 76.1618,
+            radiusMeters = 300f
+        )
+
+        // ~120m from home, closer to temple (~15m) -> picks temple
+        assertEquals(
+            "Amalanagar",
+            TripNameResolver.findClosestSavedPlace(10.5569, 76.1617, listOf(home, temple))?.name
+        )
+
+        // Exact match on home (~0m)
+        assertEquals(
+            "Chitilappilly",
+            TripNameResolver.findClosestSavedPlace(10.5561, 76.1612, listOf(home))?.name
+        )
+
+        // ~450m away -> outside 300m geofence
+        assertEquals(
+            null,
+            TripNameResolver.findClosestSavedPlace(10.5602, 76.1612, listOf(home))
+        )
+    }
+
+    @Test
+    fun formatsPerEndpointDiagnosticsDetail() {
+        val resolved = ResolvedTripName(
+            tripName = "Chitilappilly → Punkunnam",
+            startPlace = "Chitilappilly",
+            endPlace = "Punkunnam",
+            source = "saved+nominatim",
+            startSource = "saved",
+            endSource = "nominatim"
+        )
+        assertEquals("s=Chitilappilly(saved) e=Punkunnam(nominatim)", resolved.formatDiagnosticsDetail())
     }
 }

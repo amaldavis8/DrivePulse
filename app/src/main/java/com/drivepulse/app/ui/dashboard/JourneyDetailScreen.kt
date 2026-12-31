@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TelemetryFilters
 import com.drivepulse.app.domain.TripNameResolver
 import com.drivepulse.app.ui.theme.AmberWarning
 import com.drivepulse.app.ui.theme.CoolSilver
@@ -47,8 +48,6 @@ import com.drivepulse.app.ui.theme.ObsidianBg
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -61,7 +60,9 @@ fun JourneyDetailScreen(
     BackHandler(onBack = onBack)
 
     val rating = SafetyScoreCalculator.ratingFor(summary.combinedSafetyScore)
-    val rangeDateFmt = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
+    val dateRangeLabel = remember(summary.earliestStartMillis, summary.latestStartMillis) {
+        TelemetryFilters.formatJourneyDateRange(summary.earliestStartMillis, summary.latestStartMillis)
+    }
 
     Scaffold(
         containerColor = ObsidianBg,
@@ -91,7 +92,7 @@ fun JourneyDetailScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${summary.legs.size} clubbed legs • ${rangeDateFmt.format(Date(summary.earliestStartMillis))} – ${rangeDateFmt.format(Date(summary.latestStartMillis))}",
+                        text = "${summary.legs.size} clubbed legs · $dateRangeLabel",
                         color = CoolSilver,
                         fontSize = 12.sp
                     )

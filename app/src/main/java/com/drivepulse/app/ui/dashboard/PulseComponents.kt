@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.drivepulse.app.domain.SafetyRating
 import com.drivepulse.app.ui.theme.AmberWarning
+import com.drivepulse.app.ui.theme.ChampagneGold
 import com.drivepulse.app.ui.theme.CoolSilver
 import com.drivepulse.app.ui.theme.CoralSoft
 import com.drivepulse.app.ui.theme.DustyRosePlum
@@ -404,7 +405,7 @@ fun ScoreEdgeAccentBar(
     isJourney: Boolean = false
 ) {
     val color = when {
-        isJourney -> ScoreEdgeIndigo
+        isJourney -> ChampagneGold
         score >= 80 -> ScoreEdgeIndigo
         else -> AmberWarning
     }

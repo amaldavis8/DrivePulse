@@ -5,6 +5,7 @@ import android.net.Uri
 import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
+import com.drivepulse.app.data.local.SavedPlace
 import java.util.Locale
 
 data class DrivePulseBackup(
@@ -12,14 +13,16 @@ data class DrivePulseBackup(
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val journeys: List<Journey> = emptyList(),
     val trips: List<DriveSession> = emptyList(),
-    val events: List<DriveEvent> = emptyList()
+    val events: List<DriveEvent> = emptyList(),
+    val savedPlaces: List<SavedPlace> = emptyList()
 )
 
 data class RestoreResult(
     val tripsAdded: Int,
     val tripsSkipped: Int,
     val journeysAdded: Int,
-    val eventsAdded: Int
+    val eventsAdded: Int,
+    val savedPlacesAdded: Int = 0
 )
 
 /**
@@ -32,7 +35,8 @@ data class RestorePlan(
     val reusedJourneyIdMap: Map<Long, Long>,
     val newTrips: List<DriveSession>,
     val skippedTripCount: Int,
-    val eventsByBackupSessionId: Map<Long, List<DriveEvent>>
+    val eventsByBackupSessionId: Map<Long, List<DriveEvent>>,
+    val newSavedPlaces: List<SavedPlace> = emptyList()
 )
 
 object BackupSerializer {
@@ -44,10 +48,24 @@ object BackupSerializer {
     fun journeyDedupKey(journey: Journey): String =
         "${journey.name.trim().lowercase(Locale.ROOT)}_${journey.createdAtMillis}"
 
+    private fun isDuplicateSavedPlace(candidate: SavedPlace, existing: List<SavedPlace>): Boolean {
+        val candidateName = candidate.name.trim()
+        return existing.any { other ->
+            other.name.trim().equals(candidateName, ignoreCase = true) &&
+                RouteIntelligence.haversineMeters(
+                    candidate.latitude,
+                    candidate.longitude,
+                    other.latitude,
+                    other.longitude
+                ) <= maxOf(candidate.radiusMeters, other.radiusMeters).toDouble()
+        }
+    }
+
     fun planRestore(
         backup: DrivePulseBackup,
         existingJourneys: List<Journey>,
-        existingTrips: List<DriveSession>
+        existingTrips: List<DriveSession>,
+        existingSavedPlaces: List<SavedPlace> = emptyList()
     ): RestorePlan {
         val existingJourneyIdsByKey = existingJourneys.associateBy { journeyDedupKey(it) }
             .mapValues { it.value.id }
@@ -85,12 +103,23 @@ object BackupSerializer {
             .filter { it.sessionId in acceptedBackupSessionIds }
             .groupBy { it.sessionId }
 
+        val knownSavedPlaces = existingSavedPlaces.toMutableList()
+        val newSavedPlaces = mutableListOf<SavedPlace>()
+        for (place in backup.savedPlaces) {
+            if (place.name.isBlank()) continue
+            if (!isDuplicateSavedPlace(place, knownSavedPlaces)) {
+                newSavedPlaces += place
+                knownSavedPlaces += place
+            }
+        }
+
         return RestorePlan(
             newJourneys = newJourneys,
             reusedJourneyIdMap = reusedJourneyIdMap,
             newTrips = newTrips,
             skippedTripCount = skippedTripCount,
-            eventsByBackupSessionId = eventsByBackupSessionId
+            eventsByBackupSessionId = eventsByBackupSessionId,
+            newSavedPlaces = newSavedPlaces
         )
     }
 
@@ -159,6 +188,20 @@ object BackupSerializer {
             sb.append('}')
         }
         if (backup.events.isNotEmpty()) sb.append("\n  ")
+        sb.append("],\n")
+
+        sb.append("  \"savedPlaces\": [")
+        backup.savedPlaces.forEachIndexed { idx, place ->
+            if (idx > 0) sb.append(',')
+            sb.append("\n    {")
+            sb.append("\"id\": ").append(place.id).append(", ")
+            sb.append("\"name\": ").append(jsonString(place.name)).append(", ")
+            sb.append("\"latitude\": ").append(place.latitude).append(", ")
+            sb.append("\"longitude\": ").append(place.longitude).append(", ")
+            sb.append("\"radiusMeters\": ").append(place.radiusMeters)
+            sb.append('}')
+        }
+        if (backup.savedPlaces.isNotEmpty()) sb.append("\n  ")
         sb.append("]\n")
         sb.append("}\n")
         return sb.toString()
@@ -170,7 +213,11 @@ object BackupSerializer {
         val root = runCatching { MiniJsonParser(json).parse() as? Map<String, Any?> }.getOrNull()
             ?: return null
 
-        if (!root.containsKey("trips") && !root.containsKey("journeys") && !root.containsKey("events")) {
+        if (!root.containsKey("trips") &&
+            !root.containsKey("journeys") &&
+            !root.containsKey("events") &&
+            !root.containsKey("savedPlaces")
+        ) {
             return null
         }
 
@@ -235,12 +282,27 @@ object BackupSerializer {
             )
         }
 
+        val savedPlaces = (root["savedPlaces"] as? List<*>).orEmpty().mapNotNull { item ->
+            val obj = item as? Map<String, Any?> ?: return@mapNotNull null
+            val name = (obj["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val lat = obj["latitude"].asNullableDouble() ?: return@mapNotNull null
+            val lng = obj["longitude"].asNullableDouble() ?: return@mapNotNull null
+            SavedPlace(
+                id = obj["id"].asLong(0L),
+                name = name,
+                latitude = lat,
+                longitude = lng,
+                radiusMeters = obj["radiusMeters"].asFloat(300f)
+            )
+        }
+
         return DrivePulseBackup(
             schemaVersion = schemaVersion,
             exportedAtMillis = exportedAtMillis,
             journeys = journeys,
             trips = trips,
-            events = events
+            events = events,
+            savedPlaces = savedPlaces
         )
     }
 

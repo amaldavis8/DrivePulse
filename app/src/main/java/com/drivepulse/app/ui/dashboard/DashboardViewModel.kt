@@ -8,6 +8,7 @@ import com.drivepulse.app.data.local.DrivePreferences
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
 import com.drivepulse.app.data.local.PairedCarConfig
+import com.drivepulse.app.data.local.SavedPlace
 import com.drivepulse.app.data.repository.DriveRepository
 import com.drivepulse.app.domain.DrivePulseBackup
 import com.drivepulse.app.domain.RestoreResult
@@ -15,6 +16,7 @@ import com.drivepulse.app.domain.RouteComparison
 import com.drivepulse.app.domain.RouteIntelligence
 import com.drivepulse.app.domain.SafetyRating
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TelemetryFilters
 import com.drivepulse.app.service.DriveTrackerService
 import com.drivepulse.app.service.LiveTelemetryState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,6 +84,7 @@ data class DashboardUiState(
     val currentMonthTitle: String = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()),
     val selectedRange: SummaryRange = SummaryRange.DAYS_30,
     val selectedTab: Int = 0,
+    val isSettingsOpen: Boolean = false,
     val totalTripsLogged: Int = 0,
     val periodTripCount: Int = 0,
     val overallSafetyScore: Int = 100,
@@ -99,6 +102,7 @@ data class DashboardUiState(
     val allTrips: List<DriveSession> = emptyList(),
     val feedItems: List<DriveFeedItem> = emptyList(),
     val allFeedItems: List<DriveFeedItem> = emptyList(),
+    val savedPlaces: List<SavedPlace> = emptyList(),
     val activeJourney: Journey? = null,
     val selectedTrip: DriveSession? = null,
     val selectedTripEvents: List<DriveEvent> = emptyList(),
@@ -117,6 +121,7 @@ class DashboardViewModel(
 
     private val selectedRangeState = MutableStateFlow(SummaryRange.DAYS_30)
     private val selectedTabState = MutableStateFlow(0)
+    private val isSettingsOpenState = MutableStateFlow(false)
     private val selectedTripIdState = MutableStateFlow<Long?>(null)
     private val selectedJourneyIdState = MutableStateFlow<Long?>(null)
     private val carConfigState = MutableStateFlow(preferences.getPairedCarConfig())
@@ -126,58 +131,66 @@ class DashboardViewModel(
         if (tripId == null) flowOf(emptyList()) else repository.observeEventsForSession(tripId)
     }
 
-    private val selectionFlow = combine(
+    private val navFlow = combine(
         selectedRangeState,
         selectedTabState,
+        isSettingsOpenState,
         selectedTripIdState,
-        selectedJourneyIdState,
-        selectedTripEventsFlow
-    ) { range, tab, tripId, journeyId, events ->
-        SelectionBundle(range, tab, tripId, journeyId, events)
+        selectedJourneyIdState
+    ) { range, tab, settingsOpen, tripId, journeyId ->
+        NavBundle(range, tab, settingsOpen, tripId, journeyId)
     }
 
     private val statusFlow = combine(
         DriveTrackerService.telemetryState,
         carConfigState,
-        readinessState
-    ) { live, carConfig, readiness ->
-        Triple(live, carConfig, readiness)
+        readinessState,
+        repository.observeSavedPlaces(),
+        selectedTripEventsFlow
+    ) { live, carConfig, readiness, savedPlaces, events ->
+        StatusBundle(live, carConfig, readiness, savedPlaces, events)
     }
 
     val uiState: StateFlow<DashboardUiState> = combine(
         repository.observeAllTrips(),
         repository.observeAllJourneys(),
-        selectionFlow,
+        navFlow,
         statusFlow
-    ) { allTrips, allJourneys, selection, (live, carConfig, readiness) ->
-        buildUiState(allTrips, allJourneys, selection, live, carConfig, readiness)
+    ) { allTrips, allJourneys, nav, status ->
+        buildUiState(allTrips, allJourneys, nav, status)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState(pairedCarConfig = preferences.getPairedCarConfig())
     )
 
-    private data class SelectionBundle(
+    private data class NavBundle(
         val range: SummaryRange,
         val tab: Int,
+        val isSettingsOpen: Boolean,
         val tripId: Long?,
-        val journeyId: Long?,
+        val journeyId: Long?
+    )
+
+    private data class StatusBundle(
+        val live: LiveTelemetryState,
+        val carConfig: PairedCarConfig,
+        val readiness: ReadinessStatus,
+        val savedPlaces: List<SavedPlace>,
         val tripEvents: List<DriveEvent>
     )
 
     private fun buildUiState(
         allTrips: List<DriveSession>,
         allJourneys: List<Journey>,
-        selection: SelectionBundle,
-        live: LiveTelemetryState,
-        carConfig: PairedCarConfig,
-        readiness: ReadinessStatus
+        nav: NavBundle,
+        status: StatusBundle
     ): DashboardUiState {
         val now = System.currentTimeMillis()
-        val filteredTrips = if (selection.range.days == null) {
+        val filteredTrips = if (nav.range.days == null) {
             allTrips
         } else {
-            val cutoff = now - TimeUnit.DAYS.toMillis(selection.range.days)
+            val cutoff = now - TimeUnit.DAYS.toMillis(nav.range.days)
             allTrips.filter { it.startTimeMillis >= cutoff }
         }
 
@@ -189,7 +202,7 @@ class DashboardViewModel(
 
         val totalDistance = filteredTrips.sumOf { it.distanceKm.toDouble() }.toFloat()
         val totalMinutes = filteredTrips.sumOf { it.durationMinutes }
-        val avgSpeed = com.drivepulse.app.domain.TelemetryFilters.computeWeightedMovingAvgSpeed(filteredTrips)
+        val avgSpeed = TelemetryFilters.computeWeightedMovingAvgSpeed(filteredTrips)
         val longestTrip = filteredTrips.maxByOrNull { it.distanceKm }
 
         val harshBrakes = filteredTrips.sumOf { it.harshBrakeCount }
@@ -202,18 +215,18 @@ class DashboardViewModel(
             if (legs.isEmpty()) null else buildJourneySummary(journey, legs)
         }.associateBy { it.journey.id }
 
-        // Build collapsed feed for filteredTrips and full history
         val feedItems = buildFeedItems(filteredTrips, journeysById)
         val allFeedItems = buildFeedItems(allTrips, journeysById)
 
-        val selectedTrip = selection.tripId?.let { id -> allTrips.find { it.id == id } }
+        val selectedTrip = nav.tripId?.let { id -> allTrips.find { it.id == id } }
         val routeComparison = selectedTrip?.let { RouteIntelligence.analyzeForTrip(it, allTrips) }
-        val activeJourney = carConfig.activeJourneyId?.let { journeysById[it] }
+        val activeJourney = status.carConfig.activeJourneyId?.let { journeysById[it] }
 
         return DashboardUiState(
             currentMonthTitle = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()),
-            selectedRange = selection.range,
-            selectedTab = selection.tab,
+            selectedRange = nav.range,
+            selectedTab = nav.tab,
+            isSettingsOpen = nav.isSettingsOpen,
             totalTripsLogged = allTrips.size,
             periodTripCount = filteredTrips.size,
             overallSafetyScore = score,
@@ -231,14 +244,15 @@ class DashboardViewModel(
             allTrips = allTrips,
             feedItems = feedItems,
             allFeedItems = allFeedItems,
+            savedPlaces = status.savedPlaces,
             activeJourney = activeJourney,
             selectedTrip = selectedTrip,
-            selectedTripEvents = selection.tripEvents,
+            selectedTripEvents = status.tripEvents,
             selectedTripRouteComparison = routeComparison,
-            selectedJourney = selection.journeyId?.let { allJourneySummaries[it] },
-            liveTelemetry = live,
-            pairedCarConfig = carConfig,
-            readiness = readiness
+            selectedJourney = nav.journeyId?.let { allJourneySummaries[it] },
+            liveTelemetry = status.live,
+            pairedCarConfig = status.carConfig,
+            readiness = status.readiness
         )
     }
 
@@ -270,7 +284,7 @@ class DashboardViewModel(
         val totalMin = legs.sumOf { it.durationMinutes }
         val totalMoving = legs.sumOf { it.movingSeconds }
         val totalStopped = legs.sumOf { it.stoppedSeconds }
-        val avgSpd = com.drivepulse.app.domain.TelemetryFilters.computeWeightedMovingAvgSpeed(legs)
+        val avgSpd = TelemetryFilters.computeWeightedMovingAvgSpeed(legs)
         val topSpd = legs.maxOfOrNull { it.topSpeedKmh } ?: 0f
         val combinedScore = SafetyScoreCalculator.calculate(
             distanceKm = totalDist,
@@ -301,7 +315,16 @@ class DashboardViewModel(
         selectedTabState.value = index.coerceIn(0, 1)
     }
 
+    fun openSettings() {
+        isSettingsOpenState.value = true
+    }
+
+    fun closeSettings() {
+        isSettingsOpenState.value = false
+    }
+
     fun openTripDetail(tripId: Long) {
+        isSettingsOpenState.value = false
         selectedTripIdState.value = tripId
     }
 
@@ -310,6 +333,7 @@ class DashboardViewModel(
     }
 
     fun openJourneyDetail(journeyId: Long) {
+        isSettingsOpenState.value = false
         selectedJourneyIdState.value = journeyId
     }
 
@@ -364,6 +388,27 @@ class DashboardViewModel(
         }
     }
 
+    fun savePlace(name: String, latitude: Double, longitude: Double, radiusMeters: Float = 300f) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repository.insertSavedPlace(
+                SavedPlace(
+                    name = clean,
+                    latitude = latitude,
+                    longitude = longitude,
+                    radiusMeters = radiusMeters
+                )
+            )
+        }
+    }
+
+    fun deleteSavedPlace(place: SavedPlace) {
+        viewModelScope.launch {
+            repository.deleteSavedPlace(place)
+        }
+    }
+
     suspend fun buildFullBackup(): DrivePulseBackup = repository.buildFullBackup()
 
     fun restoreFullBackup(backup: DrivePulseBackup, onComplete: (RestoreResult) -> Unit) {
@@ -392,6 +437,11 @@ class DashboardViewModel(
 
     fun setAutoMergeShortStops(enabled: Boolean) {
         preferences.setAutoMergeShortStops(enabled)
+        carConfigState.value = preferences.getPairedCarConfig()
+    }
+
+    fun setPostDriveSummaryEnabled(enabled: Boolean) {
+        preferences.setPostDriveSummaryEnabled(enabled)
         carConfigState.value = preferences.getPairedCarConfig()
     }
 

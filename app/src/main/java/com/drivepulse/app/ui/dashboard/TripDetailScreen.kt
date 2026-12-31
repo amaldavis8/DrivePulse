@@ -6,11 +6,14 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -43,6 +47,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -67,7 +72,10 @@ import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.domain.RouteComparison
 import com.drivepulse.app.domain.SafetyScoreCalculator
+import com.drivepulse.app.domain.TelemetryFilters
 import com.drivepulse.app.domain.TripNameResolver
+import com.drivepulse.app.ui.theme.ActionButtonBorder
+import com.drivepulse.app.ui.theme.ActionButtonFill
 import com.drivepulse.app.ui.theme.AmberWarning
 import com.drivepulse.app.ui.theme.CoolSilver
 import com.drivepulse.app.ui.theme.CoralMuted
@@ -80,6 +88,8 @@ import com.drivepulse.app.ui.theme.ObsidianBg
 import com.drivepulse.app.ui.theme.OrchidSoft
 import com.drivepulse.app.ui.theme.QuietMutedGrey
 import com.drivepulse.app.ui.theme.SageMint
+import com.drivepulse.app.ui.theme.SlateControlBorder
+import com.drivepulse.app.ui.theme.SlateControlFill
 import com.drivepulse.app.ui.theme.TextMuted
 import com.drivepulse.app.ui.theme.TextPrimary
 import com.drivepulse.app.ui.theme.TextSecondary
@@ -89,6 +99,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TripDetailScreen(
     trip: DriveSession,
@@ -96,13 +107,16 @@ fun TripDetailScreen(
     routeComparison: RouteComparison?,
     onBack: () -> Unit,
     onDelete: () -> Unit,
-    onUpdateTripNameAndNote: (name: String, note: String) -> Unit
+    onUpdateTripNameAndNote: (name: String, note: String) -> Unit,
+    onSavePlace: (name: String, lat: Double, lng: Double) -> Unit = { _, _, _ -> }
 ) {
     BackHandler(onBack = onBack)
 
     var showEditDialog by remember { mutableStateOf(false) }
     var editName by remember(trip.id, trip.tripName) { mutableStateOf(trip.tripName) }
     var editNote by remember(trip.id, trip.note) { mutableStateOf(trip.note) }
+    var pendingSavePlaceTarget by remember { mutableStateOf<Triple<String, Double, Double>?>(null) }
+    var placeNameInput by remember { mutableStateOf("") }
 
     val breakdown = SafetyScoreCalculator.calculateBreakdown(
         distanceKm = trip.distanceKm,
@@ -278,7 +292,7 @@ fun TripDetailScreen(
                     UnifiedTripComputerStrip(
                         metrics = listOf(
                             String.format(Locale.US, "%.1f km", trip.distanceKm) to "Distance",
-                            "${trip.durationMinutes} min" to "Duration",
+                            TelemetryFilters.formatDurationMinutes(trip.durationMinutes, compact = false) to "Duration",
                             String.format(Locale.US, "%.0f km/h", trip.avgSpeedKmh) to "Avg",
                             String.format(Locale.US, "%.0f km/h", trip.topSpeedKmh) to "Top"
                         )
@@ -400,6 +414,8 @@ fun TripDetailScreen(
     }
 
     if (showEditDialog) {
+        val hasStartCoords = trip.startLat != null && trip.startLng != null
+        val hasEndCoords = trip.endLat != null && trip.endLng != null
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
             containerColor = IndigoSurfaceElevated,
@@ -437,6 +453,70 @@ fun TripDetailScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (hasStartCoords || hasEndCoords) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (hasStartCoords) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val suggested = editName.split("→").firstOrNull()?.trim()
+                                            ?.takeIf { it.isNotBlank() && !it.startsWith("Drive around") }
+                                            ?: ""
+                                        placeNameInput = suggested
+                                        pendingSavePlaceTarget = Triple("Start", trip.startLat!!, trip.startLng!!)
+                                        showEditDialog = false
+                                    },
+                                    border = BorderStroke(1.dp, ActionButtonBorder),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = ActionButtonFill,
+                                        contentColor = TextPrimary
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddLocationAlt,
+                                        contentDescription = null,
+                                        tint = CoolSilver,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Save Start as Place", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            if (hasEndCoords) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val suggested = editName.split("→").getOrNull(1)?.trim()
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: ""
+                                        placeNameInput = suggested
+                                        pendingSavePlaceTarget = Triple("End", trip.endLat!!, trip.endLng!!)
+                                        showEditDialog = false
+                                    },
+                                    border = BorderStroke(1.dp, ActionButtonBorder),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = ActionButtonFill,
+                                        contentColor = TextPrimary
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddLocationAlt,
+                                        contentDescription = null,
+                                        tint = CoolSilver,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Save End as Place", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -446,9 +526,10 @@ fun TripDetailScreen(
                         showEditDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = OrchidSoft,
+                        containerColor = SlateControlFill,
                         contentColor = TextPrimary
                     ),
+                    border = BorderStroke(1.dp, SlateControlBorder),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Save", fontWeight = FontWeight.SemiBold)
@@ -456,6 +537,62 @@ fun TripDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    pendingSavePlaceTarget?.let { (endpointLabel, lat, lng) ->
+        AlertDialog(
+            onDismissRequest = { pendingSavePlaceTarget = null },
+            containerColor = IndigoSurfaceElevated,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Save $endpointLabel as Place", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = String.format(Locale.US, "Matches trips starting or ending within 300 m of %.4f, %.4f.", lat, lng),
+                        fontSize = 12.5.sp,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = placeNameInput,
+                        onValueChange = { placeNameInput = it.take(40) },
+                        label = { Text("Place name", color = TextSecondary) },
+                        placeholder = { Text("e.g., Chitilappilly, Office", color = TextMuted) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = SlateControlBorder,
+                            unfocusedBorderColor = HairlineBorder,
+                            cursorColor = TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = placeNameInput.isNotBlank(),
+                    onClick = {
+                        onSavePlace(placeNameInput.trim(), lat, lng)
+                        pendingSavePlaceTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SlateControlFill,
+                        contentColor = TextPrimary
+                    ),
+                    border = BorderStroke(1.dp, SlateControlBorder),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Save Place", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSavePlaceTarget = null }) {
                     Text("Cancel", color = TextSecondary)
                 }
             }

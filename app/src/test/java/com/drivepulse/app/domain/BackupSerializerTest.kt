@@ -3,6 +3,7 @@ package com.drivepulse.app.domain
 import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import com.drivepulse.app.data.local.Journey
+import com.drivepulse.app.data.local.SavedPlace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -66,12 +67,21 @@ class BackupSerializerTest {
             )
         )
 
+        val savedPlace = SavedPlace(
+            id = 7L,
+            name = "Chitilappilly",
+            latitude = 10.5561,
+            longitude = 76.1612,
+            radiusMeters = 300f
+        )
+
         val backup = DrivePulseBackup(
             schemaVersion = 1,
             exportedAtMillis = 1_765_020_000_000L,
             journeys = listOf(journey),
             trips = listOf(trip),
-            events = events
+            events = events,
+            savedPlaces = listOf(savedPlace)
         )
 
         val json = BackupSerializer.toJson(backup)
@@ -115,6 +125,12 @@ class BackupSerializerTest {
         assertEquals(events[0].latitude!!, parsed.events[0].latitude!!, 0.00001)
         assertNull(parsed.events[1].latitude)
         assertNull(parsed.events[1].longitude)
+
+        assertEquals(1, parsed.savedPlaces.size)
+        assertEquals(savedPlace.name, parsed.savedPlaces[0].name)
+        assertEquals(savedPlace.latitude, parsed.savedPlaces[0].latitude, 0.00001)
+        assertEquals(savedPlace.longitude, parsed.savedPlaces[0].longitude, 0.00001)
+        assertEquals(savedPlace.radiusMeters, parsed.savedPlaces[0].radiusMeters, 0.01f)
     }
 
     @Test
@@ -148,6 +164,7 @@ class BackupSerializerTest {
         assertEquals(1, parsed!!.trips.size)
         assertEquals(0, parsed.trips[0].stopCount)
         assertEquals(0, parsed.trips[0].longestStopSeconds)
+        assertEquals(0, parsed.savedPlaces.size)
     }
 
     @Test
@@ -167,6 +184,13 @@ class BackupSerializerTest {
             safetyScore = 100,
             tripName = "Existing Trip",
             journeyId = 1L
+        )
+        val existingPlace = SavedPlace(
+            id = 3L,
+            name = "Chitilappilly",
+            latitude = 10.5561,
+            longitude = 76.1612,
+            radiusMeters = 300f
         )
 
         val backupJourneySame = Journey(id = 99L, name = " weekend trip ", createdAtMillis = 1_765_000_000_000L)
@@ -196,17 +220,40 @@ class BackupSerializerTest {
             speedAfterKmh = 46f,
             deltaMps2 = 3.1f
         )
+        val dupPlace = SavedPlace(
+            id = 10L,
+            name = " chitilappilly ",
+            latitude = 10.5565, // ~45m away -> duplicate
+            longitude = 76.1614,
+            radiusMeters = 300f
+        )
+        val sameNameFarPlace = SavedPlace(
+            id = 11L,
+            name = "Chitilappilly",
+            latitude = 10.5800, // >2 km away -> distinct
+            longitude = 76.1612,
+            radiusMeters = 300f
+        )
+        val newPlace = SavedPlace(
+            id = 12L,
+            name = "Punkunnam",
+            latitude = 10.5380,
+            longitude = 76.2080,
+            radiusMeters = 300f
+        )
 
         val backup = DrivePulseBackup(
             journeys = listOf(backupJourneySame, backupJourneyNew),
             trips = listOf(backupTripDup, backupTripNew, backupTripNew.copy(id = 52L)),
-            events = listOf(dupEvent, newEvent)
+            events = listOf(dupEvent, newEvent),
+            savedPlaces = listOf(dupPlace, sameNameFarPlace, newPlace, newPlace.copy(id = 13L))
         )
 
         val plan = BackupSerializer.planRestore(
             backup = backup,
             existingJourneys = listOf(existingJourney),
-            existingTrips = listOf(existingTrip)
+            existingTrips = listOf(existingTrip),
+            existingSavedPlaces = listOf(existingPlace)
         )
 
         assertEquals(1, plan.newJourneys.size)
@@ -217,6 +264,8 @@ class BackupSerializerTest {
         assertEquals(2, plan.skippedTripCount)
         assertEquals(1, plan.eventsByBackupSessionId.size)
         assertEquals(1, plan.eventsByBackupSessionId[51L]?.size)
+        assertEquals(2, plan.newSavedPlaces.size)
+        assertEquals(listOf("Chitilappilly", "Punkunnam"), plan.newSavedPlaces.map { it.name })
     }
 
     @Test

@@ -663,6 +663,7 @@ class DriveTrackerService : Service() {
                 var geoStartTime = tripStartMillis
                 var savedName = fallbackName
                 var wasMerged = false
+                var summarySession: DriveSession? = null
 
                 withContext(NonCancellable) {
                     val activeJourneyId = app.preferences.getActiveJourneyId()
@@ -704,6 +705,7 @@ class DriveTrackerService : Service() {
                         geoStartTime = merged.startTimeMillis
                         savedName = initialMergedName
                         wasMerged = true
+                        summarySession = merged
                         DiagnosticsLog.record(
                             appContext,
                             "AUTO_MERGED",
@@ -720,6 +722,7 @@ class DriveTrackerService : Service() {
                         )
                     } else {
                         targetTripId = app.repository.saveTripWithEvents(session, eventsSnapshot)
+                        summarySession = session.copy(id = targetTripId)
                         DiagnosticsLog.record(
                             appContext,
                             "SAVED_TRIP",
@@ -736,25 +739,39 @@ class DriveTrackerService : Service() {
                     }
                 }
 
-                // 2) GEOCODE AFTER SAVE: Nominatim first (rate-limited), fallback to Android Geocoder.
+                // 2) GEOCODE AFTER SAVE: Saved Places -> Nominatim -> Android Geocoder fallback.
+                val savedPlaces = runCatching { app.repository.getAllSavedPlaces() }.getOrDefault(emptyList())
                 val resolved = TripNameResolver.resolveTripNameWithPlaces(
                     context = appContext,
                     startLat = geoStartLat,
                     startLng = geoStartLng,
                     endLat = geoEndLat,
                     endLng = geoEndLng,
-                    startTimeMillis = geoStartTime
+                    startTimeMillis = geoStartTime,
+                    savedPlaces = savedPlaces
                 )
-                if (targetTripId > 0L && resolved.tripName.isNotBlank() && resolved.tripName != savedName) {
+                val finalTripName = if (targetTripId > 0L && resolved.tripName.isNotBlank() && resolved.tripName != savedName) {
                     withContext(NonCancellable) {
                         app.repository.updateTripName(targetTripId, resolved.tripName)
                     }
+                    resolved.tripName
+                } else {
+                    savedName
                 }
                 if (targetTripId > 0L && (wasMerged || resolved.tripName != savedName || resolved.source != "none")) {
                     DiagnosticsLog.record(
                         appContext,
                         "GEOCODED",
-                        "id=$targetTripId \"${resolved.tripName}\" src=${resolved.source} (s=${resolved.startPlace ?: "null"} e=${resolved.endPlace ?: "null"})"
+                        "id=$targetTripId \"${resolved.tripName}\" ${resolved.formatDiagnosticsDetail()}"
+                    )
+                }
+
+                // 3) Optional dismissible Post-Drive Summary notification after geocoding.
+                val finalSummarySession = summarySession
+                if (finalSummarySession != null && targetTripId > 0L && app.preferences.isPostDriveSummaryEnabled()) {
+                    postTripSummaryNotification(
+                        context = appContext,
+                        trip = finalSummarySession.copy(id = targetTripId, tripName = finalTripName)
                     )
                 }
             } catch (t: Throwable) {
@@ -805,7 +822,8 @@ class DriveTrackerService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val manager = getSystemService(NotificationManager::class.java)
+            val trackingChannel = NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.tracking_channel_name),
                 NotificationManager.IMPORTANCE_LOW
@@ -813,8 +831,83 @@ class DriveTrackerService : Service() {
                 description = getString(R.string.tracking_channel_description)
                 setShowBadge(false)
             }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
+            manager.createNotificationChannel(trackingChannel)
+
+            val summaryChannel = NotificationChannel(
+                SUMMARY_CHANNEL_ID,
+                getString(R.string.summary_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = getString(R.string.summary_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(summaryChannel)
+        }
+    }
+
+    private fun postTripSummaryNotification(context: Context, trip: DriveSession) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager.getNotificationChannel(SUMMARY_CHANNEL_ID) == null
+        ) {
+            val summaryChannel = NotificationChannel(
+                SUMMARY_CHANNEL_ID,
+                context.getString(R.string.summary_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = context.getString(R.string.summary_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(summaryChannel)
+        }
+
+        val openTripIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_TRIP_ID, trip.id)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            trip.id.hashCode(),
+            openTripIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = "${TripNameResolver.displayTitle(trip.tripName, trip.startTimeMillis)} · Score ${trip.safetyScore}"
+        val durationText = TelemetryFilters.formatDurationMinutes(trip.durationMinutes, compact = true)
+        val trafficMin = trip.stoppedSeconds / 60
+        val harshTotal = trip.harshBrakeCount + trip.rapidAccelerationCount
+        val body = buildString {
+            append(String.format(Locale.US, "%.1f km · %s", trip.distanceKm, durationText))
+            if (trafficMin > 0) append(" · ${trafficMin}m traffic")
+            if (harshTotal > 0) append(" · $harshTotal harsh")
+        }
+
+        val notification = NotificationCompat.Builder(context, SUMMARY_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSmallIcon(R.drawable.ic_stat_drivepulse)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setSilent(true)
+            .setContentIntent(contentPendingIntent)
+            .build()
+
+        runCatching {
+            manager.notify(SUMMARY_NOTIFICATION_ID, notification)
+        }.onFailure {
+            DiagnosticsLog.record(context, "SERVICE_ERROR", "summaryNotif: ${it::class.java.simpleName}: ${it.message}")
         }
     }
 
@@ -874,9 +967,12 @@ class DriveTrackerService : Service() {
             "com.drivepulse.app.action.START_AWAITING_ANDROID_AUTO"
         const val ACTION_SYNC_ANDROID_AUTO = "com.drivepulse.app.action.SYNC_ANDROID_AUTO"
         const val ACTION_STOP_TRACKING = "com.drivepulse.app.action.STOP_TRACKING"
+        const val EXTRA_TRIP_ID = "com.drivepulse.app.extra.TRIP_ID"
 
         private const val CHANNEL_ID = "drivepulse_tracking_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val SUMMARY_CHANNEL_ID = "drivepulse_summary_channel"
+        private const val SUMMARY_NOTIFICATION_ID = 1002
 
         private const val EVENT_DEBOUNCE_MS = 3_000L
         private const val DISTRACTION_SPEED_THRESHOLD_KMH = 15f

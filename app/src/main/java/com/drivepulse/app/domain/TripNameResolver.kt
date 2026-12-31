@@ -4,6 +4,7 @@ import android.content.Context
 import android.location.Address
 import android.location.Geocoder
 import android.os.Build
+import com.drivepulse.app.data.local.SavedPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -19,23 +20,36 @@ data class ResolvedTripName(
     val tripName: String,
     val startPlace: String?,
     val endPlace: String?,
-    val source: String = "none"
-)
+    val source: String = "none",
+    val startSource: String = "none",
+    val endSource: String = "none"
+) {
+    /** Compact per-endpoint trace for DriveDiagnostics, e.g. `s=Chitilappilly(saved) e=Punkunnam(nominatim)`. */
+    fun formatDiagnosticsDetail(): String {
+        val sLabel = "${startPlace ?: "null"}($startSource)"
+        val eLabel = "${endPlace ?: "null"}($endSource)"
+        return "s=$sLabel e=$eLabel"
+    }
+}
 
 object TripNameResolver {
 
-    const val NOMINATIM_USER_AGENT = "DrivePulse-Android/1.6.4"
+    const val NOMINATIM_USER_AGENT = "DrivePulse-Android/1.7.0"
     private const val NOMINATIM_TIMEOUT_MS = 3_500
     private const val NOMINATIM_RATE_LIMIT_DELAY_MS = 1_100L
     private const val SAME_POINT_REUSE_METERS = 300.0
 
+    /**
+     * Nominatim priority order: avoids residential micro-colonies (`neighbourhood`) overriding
+     * real towns/suburbs, and never reads `road`.
+     */
     private val NOMINATIM_PRIORITY_KEYS = listOf(
-        "neighbourhood",
         "suburb",
-        "hamlet",
         "village",
         "town",
         "city",
+        "hamlet",
+        "neighbourhood",
         "county",
         "state"
     )
@@ -43,8 +57,30 @@ object TripNameResolver {
     private data class GeocodeLookup(
         val place: String?,
         val source: String,
-        val error: String? = null
-    )
+        val error: String? = null,
+        val hitNominatim: Boolean = false
+    ) {
+        fun labelWithError(): String = if (error != null && source != "saved") "$source:$error" else source
+    }
+
+    /**
+     * Finds the closest [SavedPlace] whose geofence `radiusMeters` contains `(lat, lng)`.
+     * Pure & unit-testable with zero Android dependencies.
+     */
+    fun findClosestSavedPlace(
+        lat: Double,
+        lng: Double,
+        savedPlaces: List<SavedPlace>
+    ): SavedPlace? {
+        if (savedPlaces.isEmpty()) return null
+        return savedPlaces
+            .mapNotNull { place ->
+                val dist = RouteIntelligence.haversineMeters(lat, lng, place.latitude, place.longitude)
+                if (dist <= place.radiusMeters.toDouble()) place to dist else null
+            }
+            .minByOrNull { it.second }
+            ?.first
+    }
 
     suspend fun resolveTripName(
         context: Context,
@@ -52,14 +88,16 @@ object TripNameResolver {
         startLng: Double?,
         endLat: Double?,
         endLng: Double?,
-        startTimeMillis: Long
+        startTimeMillis: Long,
+        savedPlaces: List<SavedPlace> = emptyList()
     ): String = resolveTripNameWithPlaces(
         context = context,
         startLat = startLat,
         startLng = startLng,
         endLat = endLat,
         endLng = endLng,
-        startTimeMillis = startTimeMillis
+        startTimeMillis = startTimeMillis,
+        savedPlaces = savedPlaces
     ).tripName
 
     suspend fun resolveTripNameWithPlaces(
@@ -68,7 +106,8 @@ object TripNameResolver {
         startLng: Double?,
         endLat: Double?,
         endLng: Double?,
-        startTimeMillis: Long
+        startTimeMillis: Long,
+        savedPlaces: List<SavedPlace> = emptyList()
     ): ResolvedTripName {
         val hasStart = startLat != null && startLng != null
         val hasEnd = endLat != null && endLng != null
@@ -77,12 +116,14 @@ object TripNameResolver {
                 tripName = formatTripName(null, null, startTimeMillis),
                 startPlace = null,
                 endPlace = null,
-                source = "none"
+                source = "none",
+                startSource = "none",
+                endSource = "none"
             )
         }
 
         val startLookup = if (hasStart) {
-            resolvePoint(context, startLat!!, startLng!!, skipNominatim = false)
+            resolvePoint(context, startLat!!, startLng!!, savedPlaces, skipNominatim = false)
         } else {
             null
         }
@@ -94,11 +135,11 @@ object TripNameResolver {
                 startLookup
             } else {
                 val startOfflineHost = startLookup?.error == "UnknownHostException"
-                if (hasStart && !startOfflineHost) {
+                if (startLookup?.hitNominatim == true && !startOfflineHost) {
                     // Respect Nominatim's 1 req/sec usage policy (runs after trip is already saved).
                     delay(NOMINATIM_RATE_LIMIT_DELAY_MS)
                 }
-                resolvePoint(context, endLat!!, endLng!!, skipNominatim = startOfflineHost)
+                resolvePoint(context, endLat!!, endLng!!, savedPlaces, skipNominatim = startOfflineHost)
             }
         } else {
             null
@@ -109,7 +150,9 @@ object TripNameResolver {
             tripName = formatTripName(startLookup?.place, endLookup?.place, startTimeMillis),
             startPlace = startLookup?.place,
             endPlace = endLookup?.place,
-            source = sourceSummary
+            source = sourceSummary,
+            startSource = startLookup?.labelWithError() ?: "none",
+            endSource = endLookup?.labelWithError() ?: "none"
         )
     }
 
@@ -117,23 +160,32 @@ object TripNameResolver {
         context: Context,
         lat: Double,
         lng: Double,
+        savedPlaces: List<SavedPlace>,
         skipNominatim: Boolean
     ): GeocodeLookup {
+        // 1) Check user-defined Saved Places first (100% offline, instant, exact).
+        findClosestSavedPlace(lat, lng, savedPlaces)?.let { saved ->
+            return GeocodeLookup(place = saved.name, source = "saved", hitNominatim = false)
+        }
+
+        // 2) Try OpenStreetMap Nominatim.
         val nominatimLookup = if (!skipNominatim) {
             fetchNominatimPlace(lat, lng)
         } else {
-            GeocodeLookup(place = null, source = "nominatim", error = "offline_skipped")
+            GeocodeLookup(place = null, source = "nominatim", error = "offline_skipped", hitNominatim = false)
         }
 
         if (nominatimLookup.place != null) {
             return nominatimLookup
         }
 
+        // 3) Offline fallback: Android Geocoder locality/subAdminArea/adminArea ONLY (no subLocality).
         val fallbackPlace = reverseGeocodeAndroidFallback(context, lat, lng)
         return GeocodeLookup(
             place = fallbackPlace,
             source = "geocoder_fallback",
-            error = nominatimLookup.error
+            error = nominatimLookup.error,
+            hitNominatim = nominatimLookup.hitNominatim
         )
     }
 
@@ -195,18 +247,18 @@ object TripNameResolver {
 
                 val code = connection.responseCode
                 if (code != HttpURLConnection.HTTP_OK) {
-                    return@withContext GeocodeLookup(null, "nominatim", "http_$code")
+                    return@withContext GeocodeLookup(null, "nominatim", "http_$code", hitNominatim = true)
                 }
 
                 val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val place = parseNominatimPlaceName(body)
                 if (place != null) {
-                    GeocodeLookup(place, "nominatim")
+                    GeocodeLookup(place, "nominatim", hitNominatim = true)
                 } else {
-                    GeocodeLookup(null, "nominatim", "empty_place")
+                    GeocodeLookup(null, "nominatim", "empty_place", hitNominatim = true)
                 }
             } catch (t: Throwable) {
-                GeocodeLookup(null, "nominatim", t::class.java.simpleName)
+                GeocodeLookup(null, "nominatim", t::class.java.simpleName, hitNominatim = true)
             } finally {
                 connection?.disconnect()
             }
