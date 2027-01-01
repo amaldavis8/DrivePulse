@@ -31,6 +31,7 @@ import com.drivepulse.app.domain.MotionClassifier
 import com.drivepulse.app.domain.MotionEventType
 import com.drivepulse.app.domain.SafetyScoreCalculator
 import com.drivepulse.app.domain.TelemetryFilters
+import com.drivepulse.app.domain.TripIdleTracker
 import com.drivepulse.app.domain.TripMerger
 import com.drivepulse.app.domain.TripNameResolver
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -91,13 +92,12 @@ class DriveTrackerService : Service() {
     private var lastLocationTimeMs = 0L
 
     private var totalDistanceMeters = 0f
-    private var movingSecondsAcc = 0f
-    private var stoppedSecondsAcc = 0f
-    private var hasStartedMoving = false
-    private var currentStopSecondsAcc = 0f
-    private var stopCountedForCurrentStop = false
-    private var stopCount = 0
-    private var longestStopSecondsAcc = 0f
+    private val idleTracker = TripIdleTracker(
+        stoppedSpeedThresholdKmh = STOPPED_SPEED_THRESHOLD_KMH,
+        movingSpeedThresholdKmh = TelemetryFilters.MOVING_AVG_SPEED_MIN_KMH,
+        rolloutDisplacementMeters = TelemetryFilters.SCREEN_UNLOCK_MIN_DISPLACEMENT_METERS,
+        fullStopMinSeconds = FULL_STOP_MIN_SECONDS
+    )
     private var currentSpeedKmh = 0f
     private var topSpeedKmh = 0f
     private var speedSumKmh = 0f
@@ -124,7 +124,7 @@ class DriveTrackerService : Service() {
 
         val verifyNow = System.currentTimeMillis()
         val stillFreshAndMoving = TelemetryFilters.isScreenUnlockFreshAndMoving(
-            isTracking = isTracking && !isSaving,
+            isTracking = isTracking && !isSaving && idleTracker.hasStartedMoving,
             nowMillis = verifyNow,
             lastLocationTimeMillis = lastLocationTimeMs,
             currentSpeedKmh = currentSpeedKmh,
@@ -220,7 +220,7 @@ class DriveTrackerService : Service() {
             if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
                 val now = System.currentTimeMillis()
                 val freshAndMoving = TelemetryFilters.isScreenUnlockFreshAndMoving(
-                    isTracking = isTracking && !isSaving,
+                    isTracking = isTracking && !isSaving && idleTracker.hasStartedMoving,
                     nowMillis = now,
                     lastLocationTimeMillis = lastLocationTimeMs,
                     currentSpeedKmh = currentSpeedKmh,
@@ -358,13 +358,7 @@ class DriveTrackerService : Service() {
         lastSpeedMps = null
         lastLocationTimeMs = 0L
         totalDistanceMeters = 0f
-        movingSecondsAcc = 0f
-        stoppedSecondsAcc = 0f
-        hasStartedMoving = false
-        currentStopSecondsAcc = 0f
-        stopCountedForCurrentStop = false
-        stopCount = 0
-        longestStopSecondsAcc = 0f
+        idleTracker.reset(startTimeMillis)
         currentSpeedKmh = 0f
         topSpeedKmh = 0f
         speedSumKmh = 0f
@@ -465,30 +459,31 @@ class DriveTrackerService : Service() {
 
         val speedMps = if (location.hasSpeed()) location.speed else 0f
         val speedKmh = speedMps * 3.6f
+        val dtSec = if (lastLocationTimeMs > 0L) (nowMs - lastLocationTimeMs) / 1000f else 0f
+        val displacementFromStartMeters = if (!idleTracker.hasStartedMoving) {
+            firstLocation?.let { startLoc ->
+                val results = FloatArray(1)
+                Location.distanceBetween(
+                    startLoc.latitude,
+                    startLoc.longitude,
+                    location.latitude,
+                    location.longitude,
+                    results
+                )
+                results[0]
+            }
+        } else {
+            null
+        }
+
+        idleTracker.onGpsSample(
+            nowMillis = nowMs,
+            deltaTimeSeconds = dtSec,
+            speedKmh = speedKmh,
+            displacementFromStartMeters = displacementFromStartMeters
+        )
 
         if (lastLocationTimeMs > 0L) {
-            val dtSec = (nowMs - lastLocationTimeMs) / 1000f
-            if (dtSec in 0.2f..10f) {
-                if (speedKmh < STOPPED_SPEED_THRESHOLD_KMH) {
-                    stoppedSecondsAcc += dtSec
-                    if (hasStartedMoving) {
-                        currentStopSecondsAcc += dtSec
-                        if (!stopCountedForCurrentStop && currentStopSecondsAcc >= FULL_STOP_MIN_SECONDS) {
-                            stopCount++
-                            stopCountedForCurrentStop = true
-                        }
-                        if (stopCountedForCurrentStop) {
-                            longestStopSecondsAcc = max(longestStopSecondsAcc, currentStopSecondsAcc)
-                        }
-                    }
-                } else {
-                    movingSecondsAcc += dtSec
-                    hasStartedMoving = true
-                    currentStopSecondsAcc = 0f
-                    stopCountedForCurrentStop = false
-                }
-            }
-
             val prevSpeed = lastSpeedMps
             if (prevSpeed != null && (nowMs - lastHarshEventTimestamp) >= EVENT_DEBOUNCE_MS) {
                 val classification = MotionClassifier.classifyGpsDelta(
@@ -592,13 +587,16 @@ class DriveTrackerService : Service() {
             return
         }
 
-        val endTime = System.currentTimeMillis()
+        val rawEndTime = System.currentTimeMillis()
+        val trimSnapshot = idleTracker.buildTrimmedSnapshot(rawEndTime)
+        val tripStartMillis = trimSnapshot.effectiveStartTimeMillis
+        val endTime = trimSnapshot.effectiveEndTimeMillis
         val durationMinutes = max(
             1,
-            TimeUnit.MILLISECONDS.toMinutes(endTime - startTimeMillis).toInt()
+            TimeUnit.MILLISECONDS.toMinutes((endTime - tripStartMillis).coerceAtLeast(0L)).toInt()
         )
-        val movingSec = movingSecondsAcc.roundToInt()
-        val stoppedSec = stoppedSecondsAcc.roundToInt()
+        val movingSec = trimSnapshot.movingSeconds.roundToInt()
+        val stoppedSec = trimSnapshot.stoppedSeconds.roundToInt()
         val avgSpeedKmh = when {
             speedSamples > 0 -> ((speedSumKmh / speedSamples) * 10f).roundToInt() / 10f
             movingSec >= 5 -> ((distanceKm / (movingSec / 3600f)) * 10f).roundToInt() / 10f
@@ -606,7 +604,7 @@ class DriveTrackerService : Service() {
         }
         val roundedTopSpeed = (topSpeedKmh * 10f).roundToInt() / 10f
 
-        // Final 15-second grace window: never penalize unlocking right as the car parks.
+        // Final 15-second grace window relative to effective driving end: never penalize parked unlocks.
         val rawEvents = recordedEvents.toList()
         val eventsSnapshot = TelemetryFilters.filterEndOfTripGraceUnlocks(rawEvents, endTime)
         val removedUnlocks = rawEvents.count { it.eventType == "SCREEN_UNLOCK" } -
@@ -624,13 +622,14 @@ class DriveTrackerService : Service() {
         )
 
         // Snapshot everything synchronously before clearing telemetry or leaving main thread.
-        val tripStartMillis = startTimeMillis
         val startLat = firstLocation?.latitude
         val startLng = firstLocation?.longitude
         val endLat = lastLocation?.latitude
         val endLng = lastLocation?.longitude
-        val stopCountSnapshot = stopCount
-        val longestStopSnapshot = longestStopSecondsAcc.roundToInt()
+        val stopCountSnapshot = trimSnapshot.stopCount
+        val longestStopSnapshot = trimSnapshot.longestStopSeconds
+        val trimTag = trimSnapshot.formatDiagnosticsTag()
+        val trimSuffix = if (trimTag.isNotEmpty()) " $trimTag" else ""
         val harshBrakesSnapshot = harshBrakeCount
         val rapidAccelsSnapshot = rapidAccelerationCount
         val distractionsSnapshot = finalDistractionsCount
@@ -711,13 +710,14 @@ class DriveTrackerService : Service() {
                             "AUTO_MERGED",
                             String.format(
                                 Locale.US,
-                                "id=%d %.1f+%.1f=%.1fkm (%s->%s)",
+                                "id=%d %.1f+%.1f=%.1fkm (%s->%s)%s",
                                 merged.id,
                                 prevTrip.distanceKm,
                                 session.distanceKm,
                                 merged.distanceKm,
                                 TelemetryFilters.formatCoordPair(merged.startLat, merged.startLng),
-                                TelemetryFilters.formatCoordPair(merged.endLat, merged.endLng)
+                                TelemetryFilters.formatCoordPair(merged.endLat, merged.endLng),
+                                trimSuffix
                             )
                         )
                     } else {
@@ -728,12 +728,13 @@ class DriveTrackerService : Service() {
                             "SAVED_TRIP",
                             String.format(
                                 Locale.US,
-                                "id=%d %.1fkm (%s->%s) \"%s\"",
+                                "id=%d %.1fkm (%s->%s) \"%s\"%s",
                                 targetTripId,
                                 distanceKm,
                                 TelemetryFilters.formatCoordPair(session.startLat, session.startLng),
                                 TelemetryFilters.formatCoordPair(session.endLat, session.endLng),
-                                fallbackName
+                                fallbackName,
+                                trimSuffix
                             )
                         )
                     }

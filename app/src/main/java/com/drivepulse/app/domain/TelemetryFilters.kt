@@ -3,6 +3,192 @@ package com.drivepulse.app.domain
 import com.drivepulse.app.data.local.DriveEvent
 import com.drivepulse.app.data.local.DriveSession
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Snapshot of trip duration and traffic-stop metrics after trimming pre-drive and post-drive idle.
+ */
+data class IdleTrimSnapshot(
+    val hasStartedMoving: Boolean,
+    val effectiveStartTimeMillis: Long,
+    val effectiveEndTimeMillis: Long,
+    val movingSeconds: Float,
+    val stoppedSeconds: Float,
+    val stopCount: Int,
+    val longestStopSeconds: Int,
+    val trimmedStartMillis: Long,
+    val trimmedEndMillis: Long
+) {
+    /** Compact diagnostics tag such as `trim=+2m start / -5m end`, or empty when negligible. */
+    fun formatDiagnosticsTag(): String {
+        val parts = mutableListOf<String>()
+        if (trimmedStartMillis >= MIN_LOGGED_TRIM_MS) {
+            parts += "+${formatTrimDuration(trimmedStartMillis)} start"
+        }
+        if (trimmedEndMillis >= MIN_LOGGED_TRIM_MS) {
+            parts += "-${formatTrimDuration(trimmedEndMillis)} end"
+        }
+        return if (parts.isEmpty()) "" else "trim=${parts.joinToString(" / ")}"
+    }
+
+    companion object {
+        const val MIN_LOGGED_TRIM_MS = 5_000L
+
+        private fun formatTrimDuration(ms: Long): String {
+            val secs = (ms / 1_000L).coerceAtLeast(0L)
+            return if (secs >= 60L) {
+                "${(secs + 30L) / 60L}m"
+            } else {
+                "${secs}s"
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight pure-Kotlin tracker that trims pre-drive warm-up and post-drive parked idle
+ * from trip start/end timestamps, traffic time, stop counts, and longest stop duration.
+ */
+class TripIdleTracker(
+    private val stoppedSpeedThresholdKmh: Float = 2.0f,
+    private val movingSpeedThresholdKmh: Float = TelemetryFilters.MOVING_AVG_SPEED_MIN_KMH,
+    private val rolloutDisplacementMeters: Float = TelemetryFilters.SCREEN_UNLOCK_MIN_DISPLACEMENT_METERS,
+    private val fullStopMinSeconds: Float = 3.0f
+) {
+    var sessionStartTimeMillis: Long = 0L
+        private set
+    var hasStartedMoving: Boolean = false
+        private set
+    var effectiveStartTimeMillis: Long = 0L
+        private set
+    var lastMovingTimeMillis: Long = 0L
+        private set
+    var movingSecondsAcc: Float = 0f
+        private set
+    var stoppedSecondsAcc: Float = 0f
+        private set
+    var currentStopSecondsAcc: Float = 0f
+        private set
+    var currentStopCounted: Boolean = false
+        private set
+    var stopCount: Int = 0
+        private set
+    var completedLongestStopSecondsAcc: Float = 0f
+        private set
+
+    fun reset(startTimeMillis: Long) {
+        sessionStartTimeMillis = startTimeMillis
+        hasStartedMoving = false
+        effectiveStartTimeMillis = startTimeMillis
+        lastMovingTimeMillis = 0L
+        movingSecondsAcc = 0f
+        stoppedSecondsAcc = 0f
+        currentStopSecondsAcc = 0f
+        currentStopCounted = false
+        stopCount = 0
+        completedLongestStopSecondsAcc = 0f
+    }
+
+    /**
+     * Advances idle/moving/stop state from a single valid GPS fix.
+     *
+     * While `!hasStartedMoving`, no stopped time or stop counts are accumulated. Once speed reaches
+     * [movingSpeedThresholdKmh] or displacement from the initial parked fix reaches
+     * [rolloutDisplacementMeters], `effectiveStartTimeMillis` anchors to [nowMillis].
+     *
+     * @return true if this fix transitioned [hasStartedMoving] from false to true
+     */
+    fun onGpsSample(
+        nowMillis: Long,
+        deltaTimeSeconds: Float,
+        speedKmh: Float,
+        displacementFromStartMeters: Float?
+    ): Boolean {
+        if (!hasStartedMoving) {
+            val rollingBySpeed = speedKmh >= movingSpeedThresholdKmh
+            val rollingByDisplacement = displacementFromStartMeters != null &&
+                displacementFromStartMeters >= rolloutDisplacementMeters
+            if (rollingBySpeed || rollingByDisplacement) {
+                hasStartedMoving = true
+                effectiveStartTimeMillis = nowMillis
+                lastMovingTimeMillis = nowMillis
+                return true
+            }
+            return false
+        }
+
+        if (speedKmh >= movingSpeedThresholdKmh) {
+            lastMovingTimeMillis = nowMillis
+            if (currentStopCounted) {
+                completedLongestStopSecondsAcc = max(completedLongestStopSecondsAcc, currentStopSecondsAcc)
+            }
+            currentStopSecondsAcc = 0f
+            currentStopCounted = false
+        }
+
+        if (deltaTimeSeconds in 0.2f..10f) {
+            if (speedKmh < stoppedSpeedThresholdKmh) {
+                stoppedSecondsAcc += deltaTimeSeconds
+                currentStopSecondsAcc += deltaTimeSeconds
+                if (!currentStopCounted && currentStopSecondsAcc >= fullStopMinSeconds) {
+                    stopCount++
+                    currentStopCounted = true
+                }
+            } else {
+                movingSecondsAcc += deltaTimeSeconds
+            }
+        }
+        return false
+    }
+
+    /**
+     * Produces the trimmed trip timing and stop metrics at finish time.
+     * Trailing stationary time after [lastMovingTimeMillis] is excluded from `stoppedSeconds`,
+     * `stopCount`, and `longestStopSeconds`.
+     */
+    fun buildTrimmedSnapshot(rawEndTimeMillis: Long): IdleTrimSnapshot {
+        if (!hasStartedMoving) {
+            return IdleTrimSnapshot(
+                hasStartedMoving = false,
+                effectiveStartTimeMillis = sessionStartTimeMillis,
+                effectiveEndTimeMillis = rawEndTimeMillis,
+                movingSeconds = 0f,
+                stoppedSeconds = 0f,
+                stopCount = 0,
+                longestStopSeconds = 0,
+                trimmedStartMillis = 0L,
+                trimmedEndMillis = 0L
+            )
+        }
+
+        val effectiveEnd = if (lastMovingTimeMillis > effectiveStartTimeMillis) {
+            lastMovingTimeMillis.coerceAtMost(rawEndTimeMillis)
+        } else {
+            rawEndTimeMillis
+        }
+
+        val adjustedStopped = (stoppedSecondsAcc - currentStopSecondsAcc).coerceAtLeast(0f)
+        val adjustedStopCount = if (currentStopCounted) {
+            (stopCount - 1).coerceAtLeast(0)
+        } else {
+            stopCount
+        }
+        val longestStop = completedLongestStopSecondsAcc.roundToInt()
+
+        return IdleTrimSnapshot(
+            hasStartedMoving = true,
+            effectiveStartTimeMillis = effectiveStartTimeMillis,
+            effectiveEndTimeMillis = effectiveEnd,
+            movingSeconds = movingSecondsAcc,
+            stoppedSeconds = adjustedStopped,
+            stopCount = adjustedStopCount,
+            longestStopSeconds = longestStop,
+            trimmedStartMillis = (effectiveStartTimeMillis - sessionStartTimeMillis).coerceAtLeast(0L),
+            trimmedEndMillis = (rawEndTimeMillis - effectiveEnd).coerceAtLeast(0L)
+        )
+    }
+}
 
 /**
  * Pure, unit-testable telemetry gating helpers for distance accumulation,

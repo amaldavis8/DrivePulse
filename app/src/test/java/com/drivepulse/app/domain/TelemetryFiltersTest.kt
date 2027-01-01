@@ -233,4 +233,171 @@ class TelemetryFiltersTest {
             TelemetryFilters.formatJourneyDateRange(dec26Morning, dec28Morning, utc, java.util.Locale.US)
         )
     }
+
+    @Test
+    fun preDriveIdleShiftsStartTimeAndSuppressesStops() {
+        val t0 = 1_765_000_000_000L
+        val tracker = TripIdleTracker()
+        tracker.reset(t0)
+
+        // 5 minutes parked (1s cadence, 0 km/h, 0m displacement)
+        for (sec in 0..300) {
+            val started = tracker.onGpsSample(
+                nowMillis = t0 + sec * 1_000L,
+                deltaTimeSeconds = if (sec == 0) 0f else 1.0f,
+                speedKmh = 0f,
+                displacementFromStartMeters = 1.5f
+            )
+            assertFalse(started)
+            assertFalse(tracker.hasStartedMoving)
+        }
+
+        // Roll out at t0 + 301s at 8 km/h
+        val rolloutTime = t0 + 301_000L
+        assertTrue(
+            tracker.onGpsSample(
+                nowMillis = rolloutTime,
+                deltaTimeSeconds = 1.0f,
+                speedKmh = 8.0f,
+                displacementFromStartMeters = 4.0f
+            )
+        )
+        assertTrue(tracker.hasStartedMoving)
+        assertEquals(rolloutTime, tracker.effectiveStartTimeMillis)
+
+        // Drive smoothly for 10 seconds at 35 km/h
+        for (i in 1..10) {
+            tracker.onGpsSample(
+                nowMillis = rolloutTime + i * 1_000L,
+                deltaTimeSeconds = 1.0f,
+                speedKmh = 35.0f,
+                displacementFromStartMeters = null
+            )
+        }
+
+        val snapshot = tracker.buildTrimmedSnapshot(rawEndTimeMillis = rolloutTime + 10_000L)
+        assertEquals(rolloutTime, snapshot.effectiveStartTimeMillis)
+        assertEquals(rolloutTime + 10_000L, snapshot.effectiveEndTimeMillis)
+        assertEquals(0f, snapshot.stoppedSeconds, 0.01f)
+        assertEquals(0, snapshot.stopCount)
+        assertEquals(0, snapshot.longestStopSeconds)
+        assertEquals(301_000L, snapshot.trimmedStartMillis)
+        assertEquals(0L, snapshot.trimmedEndMillis)
+        assertEquals("trim=+5m start", snapshot.formatDiagnosticsTag())
+    }
+
+    @Test
+    fun midTripStopIsCountedAndPostDriveParkedTimeIsTrimmed() {
+        val t0 = 1_765_000_000_000L
+        val tracker = TripIdleTracker()
+        tracker.reset(t0)
+
+        // 2 min pre-drive warm-up
+        for (sec in 0..120) {
+            tracker.onGpsSample(t0 + sec * 1_000L, if (sec == 0) 0f else 1f, 0f, 0f)
+        }
+        var now = t0 + 121_000L
+        // Rollout via displacement >= 15m even at low speed
+        assertTrue(tracker.onGpsSample(now, 1f, 3.5f, 15.2f))
+        val rolloutTime = now
+
+        // Drive for 60s at 40 km/h
+        for (i in 1..60) {
+            now += 1_000L
+            tracker.onGpsSample(now, 1f, 40f, null)
+        }
+
+        // Mid-trip 45s red light
+        for (i in 1..45) {
+            now += 1_000L
+            tracker.onGpsSample(now, 1f, 0f, null)
+        }
+
+        // Resume driving for 60s at 35 km/h (commits 45s mid-trip stop)
+        for (i in 1..60) {
+            now += 1_000L
+            tracker.onGpsSample(now, 1f, 35f, null)
+        }
+        val lastMovingTime = now
+
+        // Post-drive parked music for 8 minutes (480s), including a brief 2.5 km/h GPS drift blip
+        for (i in 1..480) {
+            now += 1_000L
+            val speed = if (i == 240) 2.5f else 0f
+            tracker.onGpsSample(now, 1f, speed, null)
+        }
+
+        val snapshot = tracker.buildTrimmedSnapshot(rawEndTimeMillis = now)
+        assertEquals(rolloutTime, snapshot.effectiveStartTimeMillis)
+        assertEquals(lastMovingTime, snapshot.effectiveEndTimeMillis)
+        assertEquals(45f, snapshot.stoppedSeconds, 0.5f)
+        assertEquals(1, snapshot.stopCount)
+        assertEquals(45, snapshot.longestStopSeconds)
+        assertEquals(121_000L, snapshot.trimmedStartMillis)
+        assertEquals(480_000L, snapshot.trimmedEndMillis)
+        assertEquals("trim=+2m start / -8m end", snapshot.formatDiagnosticsTag())
+    }
+
+    @Test
+    fun stationarySessionNeverStartsMovingOrCountsStops() {
+        val t0 = 1_765_000_000_000L
+        val tracker = TripIdleTracker()
+        tracker.reset(t0)
+
+        for (sec in 0..300) {
+            tracker.onGpsSample(t0 + sec * 1_000L, if (sec == 0) 0f else 1f, 0.5f, 3.0f)
+        }
+
+        assertFalse(tracker.hasStartedMoving)
+        val snapshot = tracker.buildTrimmedSnapshot(rawEndTimeMillis = t0 + 300_000L)
+        assertFalse(snapshot.hasStartedMoving)
+        assertEquals(0f, snapshot.stoppedSeconds, 0.01f)
+        assertEquals(0, snapshot.stopCount)
+        assertEquals(0, snapshot.longestStopSeconds)
+        assertEquals("", snapshot.formatDiagnosticsTag())
+    }
+
+    @Test
+    fun screenUnlocksDuringPreDriveAndPostDriveIdleAreExcluded() {
+        val t0 = 1_765_000_000_000L
+        val tracker = TripIdleTracker()
+        tracker.reset(t0)
+
+        // Pre-drive unlock check: gated by hasStartedMoving
+        val preDriveAllowed = TelemetryFilters.isScreenUnlockFreshAndMoving(
+            isTracking = tracker.hasStartedMoving,
+            nowMillis = t0 + 10_000L,
+            lastLocationTimeMillis = t0 + 9_500L,
+            currentSpeedKmh = 18f, // even if noisy GPS speed spikes
+            speedThresholdKmh = 15f
+        )
+        assertFalse(preDriveAllowed)
+
+        // Roll out, drive 60s, park for 8 min
+        val rolloutTime = t0 + 120_000L
+        tracker.onGpsSample(rolloutTime, 1f, 12f, 20f)
+        val lastMovingTime = rolloutTime + 60_000L
+        tracker.onGpsSample(lastMovingTime, 1f, 40f, null)
+        val rawEndTime = lastMovingTime + 480_000L
+        val snapshot = tracker.buildTrimmedSnapshot(rawEndTime)
+
+        val events = listOf(
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 1L, sessionId = 1L, timestampMillis = rolloutTime + 25_000L,
+                eventType = "SCREEN_UNLOCK", speedBeforeKmh = 35f, speedAfterKmh = 35f
+            ),
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 2L, sessionId = 1L, timestampMillis = lastMovingTime - 10_000L,
+                eventType = "SCREEN_UNLOCK", speedBeforeKmh = 20f, speedAfterKmh = 18f
+            ),
+            com.drivepulse.app.data.local.DriveEvent(
+                id = 3L, sessionId = 1L, timestampMillis = lastMovingTime + 120_000L,
+                eventType = "SCREEN_UNLOCK", speedBeforeKmh = 18f, speedAfterKmh = 16f
+            )
+        )
+
+        // Grace window is anchored to trimmed effectiveEndTimeMillis (lastMovingTime)
+        val kept = TelemetryFilters.filterEndOfTripGraceUnlocks(events, snapshot.effectiveEndTimeMillis)
+        assertEquals(listOf(1L), kept.map { it.id })
+    }
 }
